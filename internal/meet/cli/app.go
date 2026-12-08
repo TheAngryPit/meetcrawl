@@ -358,6 +358,13 @@ func (a App) runIndex(ctx context.Context, w io.Writer, flags GlobalFlags, args 
 	if override, ok := flagValue(args, "--calendar-fixture"); ok {
 		calendarOpts.FixtureDir = override
 	}
+	if class := cfg.ExportFile.PrivacyClass; class != "" && class != string(source.PrivacyPrivate) {
+		err := fmt.Errorf("index: [export_file] privacy_class is not supported because the index takes classes from privacy rules; set it to %q and add a rule with source = %q and class = %q", source.PrivacyPrivate, source.KindExportFile, class)
+		if flags.JSON {
+			_ = writeErrorJSON(w, err)
+		}
+		return err
+	}
 	result, err := build.Run(ctx, build.Options{
 		IndexDBPath: cfg.DBPath,
 		Privacy:     cfg.Privacy,

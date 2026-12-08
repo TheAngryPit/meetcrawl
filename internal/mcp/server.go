@@ -89,6 +89,9 @@ type listMeetingsArgs struct {
 }
 
 func (env *handlerEnv) handleSearch(ctx context.Context, req *sdkmcp.CallToolRequest, args searchMeetingsArgs) (*sdkmcp.CallToolResult, any, error) {
+	if err := env.record(ctx, req, "search_meetings", "", "", queryHash("search_meetings", args)); err != nil {
+		return nil, nil, err
+	}
 	query := strings.TrimSpace(args.Query)
 	if query == "" {
 		return toolError("query is required")
@@ -101,16 +104,15 @@ func (env *handlerEnv) handleSearch(ctx context.Context, req *sdkmcp.CallToolReq
 	if err != nil {
 		return toolError(err.Error())
 	}
-	payload := map[string]any{"query": query, "hits": hits}
-	if err := env.record(ctx, req, "search_meetings", "", "", queryHash("search_meetings", args)); err != nil {
-		return nil, nil, err
-	}
-	return textResult(payload)
+	return textResult(map[string]any{"query": query, "hits": hits})
 }
 
 func (env *handlerEnv) handleGetMeeting(ctx context.Context, req *sdkmcp.CallToolRequest, args getMeetingArgs) (*sdkmcp.CallToolResult, any, error) {
 	detail, err := env.index.GetMeeting(ctx, args.MeetingID, env.allow)
 	if err != nil {
+		if recErr := env.record(ctx, req, "get_meeting", args.MeetingID, "", queryHash("get_meeting", args)); recErr != nil {
+			return nil, nil, recErr
+		}
 		return toolError(err.Error())
 	}
 	artifactID := ""
@@ -124,6 +126,9 @@ func (env *handlerEnv) handleGetMeeting(ctx context.Context, req *sdkmcp.CallToo
 }
 
 func (env *handlerEnv) handleListMeetings(ctx context.Context, req *sdkmcp.CallToolRequest, args listMeetingsArgs) (*sdkmcp.CallToolResult, any, error) {
+	if err := env.record(ctx, req, "list_meetings", "", "", queryHash("list_meetings", args)); err != nil {
+		return nil, nil, err
+	}
 	limit := args.Limit
 	if limit <= 0 {
 		limit = 50
@@ -131,9 +136,6 @@ func (env *handlerEnv) handleListMeetings(ctx context.Context, req *sdkmcp.CallT
 	rows, err := env.index.ListMeetings(ctx, limit, env.allow)
 	if err != nil {
 		return toolError(err.Error())
-	}
-	if err := env.record(ctx, req, "list_meetings", "", "", queryHash("list_meetings", args)); err != nil {
-		return nil, nil, err
 	}
 	return textResult(map[string]any{"meetings": rows})
 }

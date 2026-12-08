@@ -101,6 +101,40 @@ func TestStdioMCPSearchAndReadLog(t *testing.T) {
 	}
 }
 
+func TestStdioMCPRefusedCallsAreLogged(t *testing.T) {
+	if testing.Short() {
+		t.Skip("stdio MCP subprocess test")
+	}
+	cfgPath, readsPath, restrictedID := setupIndexedFixtures(t)
+	before := countReadLog(t, readsPath)
+
+	ctx := context.Background()
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "meetcrawl-test-client", Version: "test"}, nil)
+	session, err := client.Connect(ctx, &sdkmcp.CommandTransport{Command: mcpServerCommand(t, cfgPath)}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	calls := []sdkmcp.CallToolParams{
+		{Name: "search_meetings", Arguments: map[string]any{"query": "   "}},
+		{Name: "get_meeting", Arguments: map[string]any{"meeting_id": restrictedID}},
+	}
+	for _, call := range calls {
+		res, err := session.CallTool(ctx, &call)
+		if err != nil {
+			t.Fatalf("%s: %v", call.Name, err)
+		}
+		if !res.IsError {
+			t.Fatalf("%s: want a tool error, got %s", call.Name, textFromResult(t, res))
+		}
+	}
+
+	if added := countReadLog(t, readsPath) - before; added != len(calls) {
+		t.Fatalf("read_log rows added = %d, want %d (one per call, refused ones included)", added, len(calls))
+	}
+}
+
 func countReadLog(t *testing.T, path string) int {
 	t.Helper()
 	store, err := ckstore.OpenReadOnly(context.Background(), path)

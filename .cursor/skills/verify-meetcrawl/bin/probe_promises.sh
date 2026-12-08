@@ -44,11 +44,12 @@ run_layout() {
 
   local p m owned=0
   while IFS= read -r p; do
+    [[ "${p#"$home"}" == *crawl* ]] || continue
     owned=$((owned + 1))
     m="$(mode "$p")"
     if [[ -d "$p" && "$m" != 700 ]]; then bad "$name: dir $m ${p#"$home"}"; fi
     if [[ -f "$p" && "$m" != 600 ]]; then bad "$name: file $m ${p#"$home"}"; fi
-  done < <(find "$home" -mindepth 1 -path '*crawl*')
+  done < <(find "$home" -mindepth 1)
   [[ "$owned" -gt 0 ]] || bad "$name: found no meetcrawl paths to check"
   log "$name: checked $owned paths"
 }

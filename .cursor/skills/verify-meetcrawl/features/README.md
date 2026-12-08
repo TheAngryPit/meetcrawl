@@ -26,6 +26,7 @@ Each feature file uses exactly four H2 sections: `Sub-features`, `How to get to 
 
 ## Features
 
+- [privacy-rules](./privacy-rules.md) — classes, what MCP hides, settings the index refuses.
 - [source-promises](./source-promises.md) — no source writes, no snapshot left, 0700/0600 modes (ISC-1, ISC-2, ISC-5).
 - [required-docs-and-ci](./required-docs-and-ci.md) — README, spec, security, contributing, CODEOWNERS, dependabot, check workflow.
 - [secrets-and-tracked-forbidden](./secrets-and-tracked-forbidden.md) — CI docs/secret check and forbidden tracked paths.

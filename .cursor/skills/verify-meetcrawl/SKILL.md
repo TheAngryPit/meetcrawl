@@ -11,6 +11,8 @@ Done for a product change means both of these exit 0 on a clean checkout with no
 
 ```bash
 make check && scripts/proof.sh
+export RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)"
+.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify doctor
 .cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature source-promises
 ```
 
@@ -41,7 +43,7 @@ Read [features/README.md](features/README.md), pick a feature and run:
 .cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature <feature-id>
 ```
 
-Feature IDs are the file names in `features/` without `.md`. For a code change, drive `source-promises` and `phase1-headless-proof`. A drive fails if [docs/SPEC.md](../../../docs/SPEC.md) changed during the run.
+Feature IDs are the file names in `features/` without `.md`. For a code change, drive `source-promises` and `phase1-headless-proof`, plus `privacy-rules` when it touches config, indexing or MCP. A drive fails if [docs/SPEC.md](../../../docs/SPEC.md) changed during the run.
 
 ## Evidence
 
@@ -65,4 +67,5 @@ Cleanup removes `/tmp/meetcrawl-verify-scratch/$RUN_ID`, which holds the built b
 
 - `bin/meetcrawl-verify {doctor|drive --feature <id>|cleanup}`: the driver.
 - `bin/probe_promises.sh <scratch-dir>`: builds the binary and checks ISC-1, ISC-2 and ISC-5. `drive --feature source-promises` runs it.
+- `bin/probe_privacy.sh <scratch-dir>`: drives the privacy rules through `index` and `mcp`. `drive --feature privacy-rules` runs it.
 - `bin/test_drive_pipeline.sh`: proves a failing `make check` fails the drive. `make check` runs it.

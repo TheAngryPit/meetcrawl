@@ -5,7 +5,7 @@ The approved behavior contract in `docs/SPEC.md` must not change as a side effec
 ## Sub-features
 
 - `spec-hash-recorded` — Doctor stores SHA-256 of SPEC at run start.
-- `spec-hash-stable` — Same hash after Drive and cleanup.
+- `spec-hash-stable` — Same hash after Drive.
 
 ## How to get to it (user POV)
 

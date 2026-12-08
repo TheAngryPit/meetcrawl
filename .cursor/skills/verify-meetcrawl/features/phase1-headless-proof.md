@@ -4,12 +4,14 @@
 
 ## Sub-features
 
-- `proof-sync-ingest`: `meetcrawl sync` ingests the expected artifact counts for openwhispr, gmeet and export-file.
+- `proof-sync-ingest`: `meetcrawl sync` ingests the expected artifact counts for every registered source fixture.
 - `proof-index-dedup`: index meetings, calendar dedup, `adhoc:` meetings, pt-PT search without accents.
-- `proof-mcp-readlog`: MCP over stdio, the untrusted prefix, `restricted` hidden, one `read_log` row per call.
+- `proof-mcp-readlog`: MCP over stdio, the untrusted prefix, `restricted` hidden, four `read_log` rows for the four calls the proof makes.
 - `proof-readonly-rebuild`: source sha256 unchanged, index rebuild gives the same row hash.
 - `proof-metadata-deps`: `meetcrawl metadata --json` is `crawlkit.control.v1`, no `crawlkit/remote` import.
 - `proof-unsupported-schema`: an unknown schema exits non-zero with `unsupported_schema`.
+- `proof-commands`: `doctor` after `init`, `auth` failing closed without OAuth, `status` after index, and the registry synthetic test.
+- `proof-privacy`: `title_regex` and `[export_file] privacy_class` refused, a `shareable` rule yielding `shareable` meetings.
 
 ## How to get to it (user POV)
 
@@ -17,7 +19,7 @@
 
 ## Driving it with meetcrawl-verify
 
-- Run `.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature phase1-headless-proof`.
+- Run `meetcrawl-verify doctor`, then `.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature phase1-headless-proof` with the same `RUN_ID`.
 - Pass: exit 0 and `drive-<feature-id>.log` ends with `[proof] proof ok` and `drive ok feature=phase1-headless-proof`.
 - `scripts/proof.sh` also writes `proof/summary.json` and `proof/*.log`, which are gitignored. Quote `$EVIDENCE_DIR/drive-<feature-id>.log` in a pull request, not `proof/`.
 

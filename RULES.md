@@ -17,12 +17,13 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | Required docs exist. No tracked `.env`, database outside `testdata/`, OAuth token or client secret. No AWS, GitHub, Slack or private-key material in tracked files. | `scripts/hygiene.sh` (`make hygiene`) | none recorded |
 | Sync never changes a source file. | `scripts/proof.sh` check 5 | none recorded |
 | Sync against a read-only source directory succeeds, leaves no snapshot, and every path meetcrawl owns is 0700 or 0600. | `probe_promises.sh` in the verify skill, run by CI's "Source promises" step | 2026-12-08: it caught the 0755 config directory before the config fix. |
-| `restricted` meetings stay out of MCP; every MCP call logs one `read_log` row. | `scripts/proof.sh` check 4, `scripts/proof_mcp.go` | none recorded |
+| `restricted` meetings stay out of MCP; every MCP call logs one `read_log` row. | `scripts/proof.sh` check 4, `scripts/proof_mcp.go`, `TestStdioMCPRefusedCallsAreLogged` | A refused call (empty query, a probed restricted id) left no row. |
 | The index rebuilds to the same rows. | `scripts/proof.sh` check 5 | none recorded |
 | Unknown source schemas fail closed. | `scripts/proof.sh` check 7 | none recorded |
 | No `crawlkit/remote` import; manifest is `crawlkit.control.v1`. | `scripts/proof.sh` check 6 | none recorded |
 | The source snapshot is deleted after it is read. | `TestSyncLeavesNoCopyOfTheSourceDatabase` in `internal/whisp/sync` | #41: snapshot of the full OpenWhispr database stayed in the cache. |
 | meetcrawl's own config directory is 0700 and `config.toml` is 0600, also when the directory already existed. A directory the user chose with `--config` keeps its mode. | `TestSaveKeepsOwnConfigDirPrivate` and `TestSaveLeavesUserChosenDirMode` in `internal/meetcrawl/config` | 2026-12-08: crawlkit's `WriteTOML` created the config directory as 0755 under `XDG_CONFIG_HOME`. The first fix then tightened any directory `--config` pointed at; K's review caught it. |
+| A `v*` tag builds darwin and linux archives for amd64 and arm64 with the tag stamped into `meetcrawl --version`, ships them with `checksums.txt` (`shasum -a 256 -c` passes), and only from a commit on `main`. `go install` of a release tag reports that version; a commit install or a build from a checkout reports `0.0.0-dev`, so dev builds never change provenance hashes. | `TestResolveVersion`, `make release-check` (runs `scripts/release.sh`, which fails when the binary reports another version; `check.yml` runs it through `make check`) and the "Tag is on main" step of `.github/workflows/release.yml` | none recorded |
 | CI runs `make check` and `scripts/proof.sh` on every pull request and on `main`. | `.github/workflows/check.yml` | none recorded |
 
 ## Prose only (gaps)

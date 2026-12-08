@@ -425,6 +425,27 @@ run_shareable_class() {
   rm -rf "${home}"
 }
 
+run_export_privacy_class_refused() {
+  log "export_file privacy_class is refused"
+  local home cfg out code=0
+  home="$(mktemp -d)"
+  HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/export-class.log" 2>&1
+  HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/export-class.log" 2>&1
+  cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
+  sed "s/^privacy_class = 'private'/privacy_class = 'restricted'/" "${cfg}" >"${cfg}.new"
+  mv "${cfg}.new" "${cfg}"
+  grep -q "privacy_class = 'restricted'" "${cfg}" || fail "export_file privacy_class not written to config"
+  set +e
+  out="$(HOME="${home}" "${BINDIR}/meetcrawl" index 2>&1)"
+  code=$?
+  set -e
+  echo "${out}" >>"${PROOF_DIR}/export-class.log"
+  [[ "${code}" -ne 0 ]] || fail "index accepted export_file privacy_class=restricted"
+  printf '%s' "${out}" | grep -q "privacy_class is not supported" || fail "export_file refusal missing its reason"
+  [[ ! -f "$(data_root "${home}")/meetcrawl/meetcrawl.db" ]] || fail "index wrote a database despite export_file privacy_class"
+  rm -rf "${home}"
+}
+
 write_summary() {
   python3 - <<PY
 import json, pathlib
@@ -444,6 +465,7 @@ summary = {
         "unsupported_schema_fail_closed",
         "title_regex_refused",
         "shareable_class",
+        "export_privacy_class_refused",
         "doctor_after_init",
         "auth_fail_closed_no_oauth",
         "status_after_index",
@@ -476,6 +498,7 @@ main() {
   run_unsupported_schema
   run_title_regex_refused
   run_shareable_class
+  run_export_privacy_class_refused
   run_registry_synthetic_test
   write_summary
   log "proof ok"

@@ -136,6 +136,8 @@ There is no rule by title: titles are not indexed, and `meetcrawl index` refuses
 
 The first rule that matches sets the class. A class other than the three above makes `meetcrawl index` fail.
 
+`meetcrawl init` also writes `privacy_class = 'private'` under `[export_file]`. Leave it: `meetcrawl index` takes classes from the rules above and refuses any other value there. If you set it to `restricted` in v0.1.1 or earlier, those meetings were not restricted: use a rule with `source = "export-file"` instead and run `meetcrawl index` again.
+
 A `restricted` meeting is hidden from `meetcrawl mcp`. To let agents see one, list its meeting id in `[mcp]`. `meetcrawl init` writes `restricted_allowlist = []` there. The first column of `meetcrawl search` is the meeting id.
 
 ```toml

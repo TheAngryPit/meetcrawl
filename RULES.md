@@ -1,0 +1,39 @@
+# Rules
+
+Every rule names what enforces it. A rule enforced only by prose is a gap to close. When the same mistake shows up a second time, it gets a check here and moves out of "Seen once".
+
+## Enforced
+
+| Rule | Enforced by | Past mistake it caught |
+|---|---|---|
+| `go.mod` and `go.sum` are tidy. | `make tidy-check` | none recorded |
+| Go files are gofmt-formatted. | `make fmt` | none recorded |
+| `go vet` is clean. | `make vet` | none recorded |
+| Tests pass, also under the race detector. | `make test`, `make test-race` | none recorded |
+| Required docs exist. No tracked `.env`, database outside `testdata/`, OAuth token or client secret. No AWS, GitHub, Slack or private-key material in tracked files. | `scripts/hygiene.sh` (`make hygiene`) | none recorded |
+| Sync never changes a source file. | `scripts/proof.sh` check 5 | none recorded |
+| `restricted` meetings stay out of MCP; every MCP call logs one `read_log` row. | `scripts/proof.sh` check 4, `scripts/proof_mcp.go` | none recorded |
+| The index rebuilds to the same rows. | `scripts/proof.sh` check 5 | none recorded |
+| Unknown source schemas fail closed. | `scripts/proof.sh` check 7 | none recorded |
+| No `crawlkit/remote` import; manifest is `crawlkit.control.v1`. | `scripts/proof.sh` check 6 | none recorded |
+| The source snapshot is deleted after it is read. | `TestSyncLeavesNoCopyOfTheSourceDatabase` in `internal/whisp/sync` | #41: snapshot of the full OpenWhispr database stayed in the cache. |
+| CI runs `make check` and `scripts/proof.sh` on every pull request and on `main`. | `.github/workflows/check.yml` | none recorded |
+
+## Prose only (gaps)
+
+| Rule | Why it is still prose |
+|---|---|
+| Fixtures are synthetic: no real name, meeting or personal data. | No automatic check can tell a real name from a synthetic one. Reviewers check new files under `testdata/`. |
+| GitHub Actions are pinned by commit SHA. | No check yet. All current actions are pinned. |
+
+## Seen once
+
+A failure seen once is written here. The second time it gets a check.
+
+- 2026-12-08: `deadcode ./...` reports 122 unreachable functions, most of them copied whole between the phase adapters (`sqlguard.go` is byte-identical in 11 packages).
+- 2026-12-08: with `XDG_CONFIG_HOME` set, `meetcrawl init` creates the config directory as 0755, while ISA criterion ISC-5 asks for 0700.
+- 2026-12-08: `staticcheck ./...` reports an unused value in `internal/exportcrawl/parse/parse_test.go` and an unused field in `internal/gmeet/oauth/login_test.go`.
+
+## Exceptions
+
+None. An exception needs a reason, an expiry date and the owner's approval, and it is listed here.

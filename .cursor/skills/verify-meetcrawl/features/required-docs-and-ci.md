@@ -24,5 +24,5 @@ Preconditions:
 
 ## Gotchas
 
-- LICENSE is enforced by CI but is not part of this feature ID; secrets feature runs the full docs list including LICENSE.
-- CI also runs `make check` and `scripts/proof.sh`; this feature only checks file presence.
+- `scripts/hygiene.sh` also requires LICENSE, `docs/ISA.md`, `AGENTS.md` and `RULES.md`. The secrets feature runs that list.
+- CI also runs `make check`, `scripts/proof.sh` and the source promises probe; this feature only checks file presence.

@@ -14,7 +14,7 @@ The promises the README makes to a user about their data: meetcrawl never writes
 
 ## Driving it with meetcrawl-verify
 
-- Run `.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature source-promises`.
+- Run `meetcrawl-verify doctor`, then `.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature source-promises` with the same `RUN_ID`.
 - Pass: exit 0 and `drive-<feature-id>.log` ends with `[probe] promises ok` and `drive ok feature=source-promises`. Each layout logs how many paths it checked.
 - Fail: each problem is a `[probe] FAIL:` line naming the layout and the path, for example `xdg: dir 755 /.config/meetcrawl`.
 

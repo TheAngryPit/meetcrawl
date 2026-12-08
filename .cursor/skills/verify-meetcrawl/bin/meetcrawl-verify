@@ -65,6 +65,10 @@ drive_source_promises() {
   REPO_ROOT="$REPO_ROOT" bash "$BIN_DIR/probe_promises.sh" "$SCRATCH_DIR/source-promises"
 }
 
+drive_privacy_rules() {
+  REPO_ROOT="$REPO_ROOT" bash "$BIN_DIR/probe_privacy.sh" "$SCRATCH_DIR/privacy-rules"
+}
+
 cmd_doctor() {
   mkdir -p "$EVIDENCE_DIR"
   {
@@ -103,6 +107,7 @@ cmd_drive() {
       spec-integrity) drive_spec_integrity || drive_code=$? ;;
       phase1-headless-proof) drive_phase1_headless_proof || drive_code=$? ;;
       source-promises) drive_source_promises || drive_code=$? ;;
+      privacy-rules) drive_privacy_rules || drive_code=$? ;;
       *)
         log "unknown feature: $feature"
         drive_code=1

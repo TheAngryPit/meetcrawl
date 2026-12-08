@@ -4,9 +4,9 @@ The repository must not track env files, SQLite archives, credential JSON, or ob
 
 ## Sub-features
 
-- `required-docs-license` — README, SPEC, SECURITY, CONTRIBUTING, LICENSE on disk.
-- `forbidden-paths` — no tracked `.env*`, `*.db*`, or OAuth/credential JSON patterns.
-- `secret-grep` — git grep finds no AWS/GitHub/Slack key patterns in tracked content.
+- `required-docs-license` — README, `docs/SPEC.md`, `docs/ISA.md`, SECURITY, CONTRIBUTING, LICENSE, AGENTS.md, RULES.md on disk.
+- `forbidden-paths` — no tracked `.env*`, no tracked `.db`, `.db-wal` or `.db-shm` outside `testdata/`, and no token or OAuth/credential JSON.
+- `secret-grep` — git grep finds no AWS, GitHub or Slack key patterns and no private-key header in tracked content.
 
 ## How to get to it (user POV)
 

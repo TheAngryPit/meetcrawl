@@ -9,6 +9,9 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | `go.mod` and `go.sum` are tidy. | `make tidy-check` | none recorded |
 | Go files are gofmt-formatted. | `make fmt` | none recorded |
 | `go vet` is clean. | `make vet` | none recorded |
+| `staticcheck` is clean. | `make staticcheck` | 2026-12-08: an unused SRT fidelity in `parse_test.go` (the test now asserts it) and an unused test field in `login_test.go`. |
+| No known vulnerability in code the binary reaches. | `make vulncheck` (`govulncheck`) | none recorded |
+| No secret anywhere in git history. | `make secrets` (`gitleaks` over the full history; CI checks out with `fetch-depth: 0`) | none recorded |
 | Tests pass, also under the race detector. | `make test`, `make test-race` | none recorded |
 | Required docs exist. No tracked `.env`, database outside `testdata/`, OAuth token or client secret. No AWS, GitHub, Slack or private-key material in tracked files. | `scripts/hygiene.sh` (`make hygiene`) | none recorded |
 | Sync never changes a source file. | `scripts/proof.sh` check 5 | none recorded |
@@ -32,7 +35,6 @@ A failure seen once is written here. The second time it gets a check.
 
 - 2026-12-08: `deadcode ./...` reports 122 unreachable functions, most of them copied whole between the phase adapters (`sqlguard.go` is byte-identical in 11 packages).
 - 2026-12-08: with `XDG_CONFIG_HOME` set, `meetcrawl init` creates the config directory as 0755, while ISA criterion ISC-5 asks for 0700.
-- 2026-12-08: `staticcheck ./...` reports an unused value in `internal/exportcrawl/parse/parse_test.go` and an unused field in `internal/gmeet/oauth/login_test.go`.
 
 ## Exceptions
 

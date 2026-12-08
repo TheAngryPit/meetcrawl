@@ -27,6 +27,9 @@ func TestNormalizeVTTAndSRT(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SRT: %v", err)
 	}
+	if fidelity != source.FidelityTranscript {
+		t.Fatalf("SRT fidelity = %v", fidelity)
+	}
 	if got != want {
 		t.Fatalf("SRT text = %q, want %q", got, want)
 	}

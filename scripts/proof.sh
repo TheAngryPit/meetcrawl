@@ -410,6 +410,21 @@ run_title_regex_refused() {
   rm -rf "${home}"
 }
 
+run_shareable_class() {
+  log "a shareable privacy rule yields shareable meetings"
+  local home cfg classes
+  home="$(mktemp -d)"
+  HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/shareable.log" 2>&1
+  HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/shareable.log" 2>&1
+  cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
+  sed 's/rules = \[\]/rules = [{source = "export-file", class = "shareable"}]/' "${cfg}" >"${cfg}.new"
+  mv "${cfg}.new" "${cfg}"
+  HOME="${home}" "${BINDIR}/meetcrawl" index >>"${PROOF_DIR}/shareable.log" 2>&1
+  classes="$(sqlite3 "$(data_root "${home}")/meetcrawl/meetcrawl.db" "select group_concat(distinct privacy_class) from meetings;")"
+  [[ "${classes}" == "shareable" ]] || fail "shareable rule gave privacy_class=${classes}"
+  rm -rf "${home}"
+}
+
 write_summary() {
   python3 - <<PY
 import json, pathlib
@@ -428,6 +443,7 @@ summary = {
         "metadata_control_v1_no_remote_deps",
         "unsupported_schema_fail_closed",
         "title_regex_refused",
+        "shareable_class",
         "doctor_after_init",
         "auth_fail_closed_no_oauth",
         "status_after_index",
@@ -459,6 +475,7 @@ main() {
   run_metadata_deps_check
   run_unsupported_schema
   run_title_regex_refused
+  run_shareable_class
   run_registry_synthetic_test
   write_summary
   log "proof ok"

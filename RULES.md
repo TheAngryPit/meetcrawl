@@ -36,7 +36,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 
 A failure seen once is written here. The second time it gets a check.
 
-None.
+- 2026-12-08: an empty file named `undefined` was committed with the launch docs and passed `make check`.
 
 ## Exceptions
 

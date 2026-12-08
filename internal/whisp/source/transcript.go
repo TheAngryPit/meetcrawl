@@ -14,6 +14,8 @@ type Segment struct {
 	SpeakerName  string   `json:"speakerName"`
 	RecorderName string   `json:"recorderName"`
 	Timestamp    *float64 `json:"timestamp"`
+
+	RecordingStartTimestamp *float64 `json:"recordingStartTimestamp"`
 }
 
 const (
@@ -69,6 +71,22 @@ func (s Segment) Label() string {
 	return ""
 }
 
+// epochThreshold separates the two forms OpenWhispr stores: live segments carry
+// epoch milliseconds, diarized ones seconds from the start of the recording.
+const epochThreshold = 1e9
+
+func recordingStart(segments []Segment) float64 {
+	var start float64
+	for _, segment := range segments {
+		for _, at := range []*float64{segment.Timestamp, segment.RecordingStartTimestamp} {
+			if at != nil && *at > epochThreshold && (start == 0 || *at < start) {
+				start = *at
+			}
+		}
+	}
+	return start
+}
+
 // FormatTranscript turns stored segments into one "[MM:SS] Speaker: text" line
 // each, in stored order. Plain text and unreadable arrays come back unchanged.
 // A segment array with no text yields an empty transcript.
@@ -78,6 +96,7 @@ func FormatTranscript(raw string) string {
 		return raw
 	}
 	lines := make([]string, 0, len(segments))
+	start := recordingStart(segments)
 	for _, segment := range segments {
 		text := strings.TrimSpace(segment.Text)
 		if text == "" {
@@ -85,7 +104,11 @@ func FormatTranscript(raw string) string {
 		}
 		var prefix string
 		if segment.Timestamp != nil && *segment.Timestamp >= 0 {
-			prefix = "[" + clock(*segment.Timestamp) + "] "
+			seconds := *segment.Timestamp
+			if seconds > epochThreshold {
+				seconds = (seconds - start) / 1000
+			}
+			prefix = "[" + clock(seconds) + "] "
 		}
 		if label := segment.Label(); label != "" {
 			prefix += label + ": "

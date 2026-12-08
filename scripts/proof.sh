@@ -389,6 +389,27 @@ run_unsupported_schema() {
   log "unsupported_schema fail-closed ok"
 }
 
+run_title_regex_refused() {
+  log "title_regex privacy rule is refused"
+  local home cfg out code=0
+  home="$(mktemp -d)"
+  HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/title-regex.log" 2>&1
+  HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/title-regex.log" 2>&1
+  cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
+  sed 's/rules = \[\]/rules = [{title_regex = "standup", class = "restricted"}]/' "${cfg}" >"${cfg}.new"
+  mv "${cfg}.new" "${cfg}"
+  grep -q title_regex "${cfg}" || fail "title_regex rule not written to config"
+  set +e
+  out="$(HOME="${home}" "${BINDIR}/meetcrawl" index 2>&1)"
+  code=$?
+  set -e
+  echo "${out}" >>"${PROOF_DIR}/title-regex.log"
+  [[ "${code}" -ne 0 ]] || fail "index accepted a title_regex rule"
+  printf '%s' "${out}" | grep -q "title_regex is not supported" || fail "title_regex refusal missing its reason"
+  [[ ! -f "$(data_root "${home}")/meetcrawl/meetcrawl.db" ]] || fail "index wrote a database with a title_regex rule"
+  rm -rf "${home}"
+}
+
 write_summary() {
   python3 - <<PY
 import json, pathlib
@@ -406,6 +427,7 @@ summary = {
         "index_rebuild_hash",
         "metadata_control_v1_no_remote_deps",
         "unsupported_schema_fail_closed",
+        "title_regex_refused",
         "doctor_after_init",
         "auth_fail_closed_no_oauth",
         "status_after_index",
@@ -436,6 +458,7 @@ main() {
   run_rebuild_hash
   run_metadata_deps_check
   run_unsupported_schema
+  run_title_regex_refused
   run_registry_synthetic_test
   write_summary
   log "proof ok"

@@ -69,8 +69,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		recorded[i] = recorderFacts{start: row.WindowStart, end: row.WindowEnd, participants: row.Participants}
 	}
 	enrich.ApplyRows(rows, events)
-	privacyCfg, err := opts.Privacy.Compile()
-	if err != nil {
+	if err := opts.Privacy.Validate(); err != nil {
 		return Result{}, err
 	}
 	meetingIDs, err := index.AssignMeetingIDs(rows)
@@ -78,7 +77,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 	for i := range rows {
-		class, err := privacyCfg.ClassFor(rows[i], "")
+		class, err := opts.Privacy.ClassFor(rows[i])
 		if err != nil {
 			return Result{}, err
 		}

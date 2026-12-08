@@ -15,6 +15,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | Tests pass, also under the race detector. | `make test`, `make test-race` | none recorded |
 | Required docs exist. No tracked `.env`, database outside `testdata/`, OAuth token or client secret. No AWS, GitHub, Slack or private-key material in tracked files. | `scripts/hygiene.sh` (`make hygiene`) | none recorded |
 | Sync never changes a source file. | `scripts/proof.sh` check 5 | none recorded |
+| Sync against a read-only source directory succeeds, leaves no snapshot, and every path meetcrawl owns is 0700 or 0600. | `probe_promises.sh` in the verify skill, run by CI's "Source promises" step | 2026-12-08: it caught the 0755 config directory before the config fix. |
 | `restricted` meetings stay out of MCP; every MCP call logs one `read_log` row. | `scripts/proof.sh` check 4, `scripts/proof_mcp.go` | none recorded |
 | The index rebuilds to the same rows. | `scripts/proof.sh` check 5 | none recorded |
 | Unknown source schemas fail closed. | `scripts/proof.sh` check 7 | none recorded |

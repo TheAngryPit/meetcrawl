@@ -1,112 +1,68 @@
 ---
 name: verify-meetcrawl
-description: Verify meetcrawl repo health today (required docs, CI wiring, secrets/forbidden paths, SPEC integrity). When Phase 1 lands, drive headless `make check && scripts/proof.sh` per docs/SPEC.md section 9. Use before shipping doc/CI changes or when proving the repo matches the spec contract.
+description: Verify meetcrawl by driving the built `meetcrawl` binary against synthetic fixtures in a temporary HOME. Proves the ISA criteria (no source writes, no snapshot left behind, private file modes) and runs the headless proof from docs/SPEC.md section 9. Use before claiming any meetcrawl change works, and when reviewing a pull request.
 ---
 
 # verify-meetcrawl
 
-The verification surface is the **repository itself**: required documentation, GitHub check wiring, docs/secret gates, and (when Phase 1 code is present) `make check && scripts/proof.sh`.
+meetcrawl is a CLI plus a stdio MCP server. A user runs `meetcrawl init`, `sync`, `index`, `search` and `mcp`. This skill drives those commands on synthetic fixtures with a throwaway `HOME`, so it never touches a real archive.
 
-## Product definition of done (Phase 1+)
-
-When `go.mod` and `scripts/proof.sh` exist, a product change is done only if this exits **0** on a clean Linux runner with **no network credentials**:
+Done for a product change means both of these exit 0 on a clean checkout with no network credentials:
 
 ```bash
 make check && scripts/proof.sh
+.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature source-promises
 ```
-
-That run writes `proof/summary.json` and `proof/*.log` (gitignored). It must satisfy all **seven** headless checks listed in [docs/SPEC.md](../../docs/SPEC.md) section **9. Done = PR + headless proof**.
-
-Until those files exist, **Doctor reports Phase 1 proof as not runnable** and Drive must not claim section 9 checks passed.
 
 ## Launch
 
-Set an isolated run context (no servers, no credentials):
+There is no server. Each drive builds the binary into a scratch directory and runs every command with its own `HOME`.
 
 ```bash
 export REPO_ROOT="$(git rev-parse --show-toplevel)"
 export RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)-$$}"
 export EVIDENCE_DIR="${EVIDENCE_DIR:-/tmp/meetcrawl-verify-evidence/$RUN_ID}"
-mkdir -p "$EVIDENCE_DIR"
 cd "$REPO_ROOT"
 ```
 
-Teardown is only env/state you created in this run (see Cleanup). There is nothing to keep alive between Drive steps.
-
 ## Doctor
 
-Read-only preflight before Drive:
-
 ```bash
-"$REPO_ROOT/.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify" doctor
+.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify doctor
 ```
 
-Doctor must report:
-
-- Current git root matches `REPO_ROOT`.
-- `docs/SPEC.md` SHA-256 at run start (stored under `$EVIDENCE_DIR/spec.sha256`).
-- **Phase 1 proof:** `not runnable` when `go.mod` or `scripts/proof.sh` is missing; `runnable` when both exist (then Drive should use the Phase 1 feature file, not today's doc checks alone).
-
-If Doctor exits non-zero, fix the repo or paths before Drive.
+It checks that `REPO_ROOT` is the git top level, that `go`, `sqlite3`, `sha256sum` and `make` are on `PATH`, and records the `docs/SPEC.md` hash. Fix anything it reports before driving.
 
 ## Drive
 
-Read the feature map index first:
-
-`.cursor/skills/verify-meetcrawl/features/README.md`
-
-Pick **one** feature file and follow its **Driving** section. For today's repo, default to [required-docs-and-ci](./features/required-docs-and-ci.md).
-
-When `go.mod` and `scripts/proof.sh` both exist, switch default Drive to [phase1-headless-proof](./features/phase1-headless-proof.md) and run:
+Read [features/README.md](features/README.md), pick a feature and run:
 
 ```bash
-make check && scripts/proof.sh
+.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature <feature-id>
 ```
 
-instead of doc-only checks. Until then, use the helper for mapped repo features:
-
-```bash
-"$REPO_ROOT/.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify" drive --feature <feature-id>
-```
-
-Feature IDs match the map filenames without `.md` (e.g. `required-docs-and-ci`, `secrets-and-tracked-forbidden`, `spec-integrity`, `phase1-headless-proof`).
+Feature IDs are the file names in `features/` without `.md`. For a code change, drive `source-promises` and `phase1-headless-proof`. A drive fails if `docs/SPEC.md` changed during the run.
 
 ## Evidence
 
-Capture proof outside gitignored `proof/` so cleanup does not erase it.
+Everything goes to `$EVIDENCE_DIR`, outside the repo and outside the gitignored `proof/`:
 
-- Directory: **`$EVIDENCE_DIR`** (default under `/tmp/meetcrawl-verify-evidence/<RUN_ID>/`).
-- Always keep: `doctor.log`, `drive.log`, `spec.sha256`, and any feature-specific outputs named in the feature file.
-- Append a one-line summary to `$EVIDENCE_DIR/summary.txt` with feature ID, exit code, and timestamp.
+- `doctor.log`, `drive-<feature-id>.log` and `spec.sha256`.
+- `summary.txt`, one line per drive with the feature ID and exit code.
 
-Standards: run the real commands from the feature file; do not mark a check passed without executing it. For Phase 1, exercise the user-facing proof script path, not internal test-only shortcuts.
+Drive the commands a user runs. Do not call internal Go functions or test helpers to prove a feature. Check what changed on disk (files, modes, rows), not only the command output.
 
 ## Cleanup
 
-Remove only ephemeral run state **you** created. **Do not** delete `$EVIDENCE_DIR`.
-
 ```bash
-"$REPO_ROOT/.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify" cleanup
+.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify cleanup
+test -f "$EVIDENCE_DIR/summary.txt"
 ```
 
-Cleanup clears a temp workdir under `/tmp/meetcrawl-verify-scratch/$RUN_ID` if present. It does not stop processes (none are started) and does not remove evidence.
-
-After cleanup, confirm evidence still exists:
-
-```bash
-test -f "$EVIDENCE_DIR/summary.txt" && test -f "$EVIDENCE_DIR/doctor.log"
-```
+Cleanup removes `/tmp/meetcrawl-verify-scratch/$RUN_ID`, which holds the built binary, the fixture copies and the temporary homes. It never removes `$EVIDENCE_DIR`. No process outlives a drive.
 
 ## Helpers
 
-Executable driver (repo checks and logging):
-
-```bash
-"$REPO_ROOT/.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify" doctor
-"$REPO_ROOT/.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify" drive --feature required-docs-and-ci
-"$REPO_ROOT/.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify" cleanup
-```
-
-Subcommands: `doctor`, `drive --feature <id>`, `cleanup`, `docs-secret-check` (same gate as CI when `go.mod` is absent).
-
-Maintenance: when product behavior ships, update the feature map and default Drive feature; keep section 9 wording aligned with [docs/SPEC.md](../../docs/SPEC.md).
+- `bin/meetcrawl-verify {doctor|drive --feature <id>|cleanup}`: the driver.
+- `bin/probe_promises.sh <scratch-dir>`: builds the binary and checks ISC-1, ISC-2 and ISC-5. `drive --feature source-promises` runs it.
+- `bin/test_drive_pipeline.sh`: proves a failing `make check` fails the drive. `make check` runs it.

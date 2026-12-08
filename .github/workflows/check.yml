@@ -33,3 +33,7 @@ jobs:
       - name: Headless proof
         shell: bash
         run: scripts/proof.sh
+
+      - name: Source promises
+        shell: bash
+        run: bash .cursor/skills/verify-meetcrawl/bin/probe_promises.sh "$RUNNER_TEMP/promises"

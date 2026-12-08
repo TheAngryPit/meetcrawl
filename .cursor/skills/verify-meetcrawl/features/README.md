@@ -1,6 +1,6 @@
 # meetcrawl verification map
 
-This directory is the maintained source for verifying meetcrawl. Recipes exercise the repo, CI gates, and the headless proof in docs/SPEC.md section 9 when `scripts/proof.sh` is present.
+This directory is the maintained source for verifying meetcrawl. Recipes drive the built binary on synthetic fixtures, the headless proof in docs/SPEC.md section 9, and the repo gates.
 
 ## Baseline preconditions
 
@@ -13,12 +13,11 @@ This directory is the maintained source for verifying meetcrawl. Recipes exercis
 
 - Use `.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify` for doctor, drive, and cleanup.
 - One Drive step maps to one feature ID unless the feature file says otherwise.
-- Log output is tee'd to `$EVIDENCE_DIR/doctor.log` and `$EVIDENCE_DIR/drive.log`.
+- Log output is tee'd to `$EVIDENCE_DIR/doctor.log` and `$EVIDENCE_DIR/drive-<feature-id>.log`.
 
 ## Proof and skip reporting
 
-- Repo checks must match what CI runs today (docs/secret gate in `.github/workflows/check.yml` when `go.mod` is absent).
-- Phase 1 proof is **not drivable** until both `go.mod` and `scripts/proof.sh` exist; Doctor reports `not runnable`, do not skip silently.
+- Repo checks call the same scripts CI runs (`scripts/hygiene.sh`, `make check`, `scripts/proof.sh`). Do not copy their logic into the driver.
 - Record feature ID and exit code in `$EVIDENCE_DIR/summary.txt`.
 
 ## Feature entry contract
@@ -26,6 +25,8 @@ This directory is the maintained source for verifying meetcrawl. Recipes exercis
 Each feature file uses exactly four H2 sections: `Sub-features`, `How to get to it (user POV)`, `Driving it with meetcrawl-verify`, `Gotchas`.
 
 ## Features
+
+- [source-promises](./source-promises.md) — no source writes, no snapshot left, 0700/0600 modes (ISC-1, ISC-2, ISC-5).
 
 - [required-docs-and-ci](./required-docs-and-ci.md) — README, spec, security, contributing, CODEOWNERS, dependabot, check workflow.
 - [secrets-and-tracked-forbidden](./secrets-and-tracked-forbidden.md) — CI docs/secret check and forbidden tracked paths.

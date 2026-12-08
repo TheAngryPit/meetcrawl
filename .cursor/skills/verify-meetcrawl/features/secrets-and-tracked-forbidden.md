@@ -18,8 +18,9 @@ Preconditions:
 
 - Doctor completed successfully.
 
-- **Run CI-equivalent gate.** Run `"$REPO_ROOT/.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify" drive --feature secrets-and-tracked-forbidden`. Mirrors the `Docs and secret check` step in `.github/workflows/check.yml` when `go.mod` is missing.
-- **Proof.** Exit code 0, stdout ends with `docs and secret check passed`, log saved to `$EVIDENCE_DIR/drive.log`.
+- **Run the hygiene gate.** Run `"$REPO_ROOT/.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify" drive --feature secrets-and-tracked-forbidden`. It runs `scripts/hygiene.sh`, the same script `make check` runs in CI.
+- **Proof.** Exit code 0, `drive-<feature-id>.log` shows `hygiene check passed` and `drive ok feature=secrets-and-tracked-forbidden`.
+- For secrets anywhere in git history, `make secrets` runs gitleaks.
 
 ## Gotchas
 

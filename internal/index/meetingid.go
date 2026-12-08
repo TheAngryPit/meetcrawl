@@ -122,13 +122,16 @@ func BestMeetingFidelity(rows []crawler.Row) source.Fidelity {
 	return best
 }
 
-// StrictestPrivacy picks the most restrictive class among artifacts.
+// StrictestPrivacy picks the most restrictive class among artifacts, or private when there are none.
 func StrictestPrivacy(classes []source.PrivacyClass) source.PrivacyClass {
-	best := source.PrivacyPrivate
+	var best source.PrivacyClass
 	for _, class := range classes {
 		if privacyRank(class) > privacyRank(best) {
 			best = class
 		}
+	}
+	if best == "" {
+		return source.PrivacyPrivate
 	}
 	return best
 }

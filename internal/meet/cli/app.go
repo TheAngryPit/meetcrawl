@@ -236,6 +236,9 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 	printKV(w, "code", outcome.Code)
 	printKV(w, "artifacts", len(outcome.Artifacts))
 	printKV(w, "source", name)
+	if outcome.Detail != "" {
+		printKV(w, "detail", outcome.Detail)
+	}
 	return nil
 }
 
@@ -266,6 +269,7 @@ type syncAllItem struct {
 	Status    syncAllStatus `json:"status"`
 	Artifacts int           `json:"artifacts,omitempty"`
 	Reason    string        `json:"reason,omitempty"`
+	Detail    string        `json:"detail,omitempty"`
 }
 
 // runSyncAll syncs each source that is set up and skips the rest. It fails
@@ -285,7 +289,7 @@ func (a App) runSyncAll(ctx context.Context, w io.Writer, flags GlobalFlags, dep
 			failed++
 			items = append(items, syncAllItem{Source: name, Status: syncAllFailed, Reason: err.Error()})
 		default:
-			items = append(items, syncAllItem{Source: name, Status: syncAllOK, Artifacts: len(outcome.Artifacts)})
+			items = append(items, syncAllItem{Source: name, Status: syncAllOK, Artifacts: len(outcome.Artifacts), Detail: outcome.Detail})
 		}
 	}
 	var err error
@@ -305,6 +309,9 @@ func (a App) runSyncAll(ctx context.Context, w io.Writer, flags GlobalFlags, dep
 		switch item.Status {
 		case syncAllOK:
 			line += fmt.Sprintf(" (%d artifacts)", item.Artifacts)
+			if item.Detail != "" {
+				line += ", " + item.Detail
+			}
 		case syncAllSkipped, syncAllFailed:
 			line += " (" + item.Reason + ")"
 		}

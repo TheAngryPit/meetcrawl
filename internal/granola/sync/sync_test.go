@@ -1,6 +1,7 @@
 package sync_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -170,8 +171,22 @@ func TestNoTranscriptAtAllKeepsTheArchive(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	cfg := config.Config{Version: 1, DBPath: filepath.Join(root, "granolacrawl.db"), CacheDir: filepath.Join(root, "cache"), LogDir: filepath.Join(root, "logs")}
-	_, err := sync.Run(context.Background(), cfg, sync.Options{FixtureDir: writeGranolaFixture(t, "[]"), Secrets: noSecrets{}})
+	if _, err := sync.Run(context.Background(), cfg, sync.Options{FixtureDir: writeGranolaFixture(t, spokenTranscript), Secrets: noSecrets{}}); err != nil {
+		t.Fatalf("seed Run() err = %v", err)
+	}
+	before, err := os.ReadFile(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = sync.Run(context.Background(), cfg, sync.Options{FixtureDir: writeGranolaFixture(t, "[]"), Secrets: noSecrets{}})
 	if err == nil || !strings.Contains(err.Error(), "none of the 1 notes has a transcript") {
 		t.Fatalf("Run() err = %v", err)
+	}
+	after, err := os.ReadFile(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("the failed sync changed the archive")
 	}
 }

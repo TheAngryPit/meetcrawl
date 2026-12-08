@@ -84,7 +84,7 @@ func Run(ctx context.Context, cfg fconfig.Config, opts Options) (Result, error) 
 	for _, row := range stored {
 		artifacts = append(artifacts, row.Artifact)
 	}
-	outcome := source.SyncOutcome{Code: source.OutcomeOK, Artifacts: artifacts, Detail: source.SkippedDetail(skipped, "transcripts")}
+	outcome := source.SyncOutcome{Code: source.OutcomeOK, Artifacts: artifacts, Detail: source.SkippedDetail(skipped, "meetings")}
 	if err := outcome.Validate(); err != nil {
 		return Result{}, err
 	}

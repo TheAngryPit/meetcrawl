@@ -80,7 +80,7 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 		})
 	}
 	if len(out) == 0 {
-		return nil, 0, fmt.Errorf("none of the %d transcripts has a transcript", len(transcripts))
+		return nil, 0, fmt.Errorf("none of the %d meetings has a transcript", len(transcripts))
 	}
 	return out, skipped, nil
 }

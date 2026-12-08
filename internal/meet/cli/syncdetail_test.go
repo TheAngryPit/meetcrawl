@@ -18,7 +18,7 @@ var untranscribed = []struct {
 }{
 	{"granola", "notes", "id", "notes", `[]`, "not_synthetic00002"},
 	{"fathom", "meetings", "recording_id", "meetings", `{"transcript":[]}`, 987654322},
-	{"fireflies", "transcripts", "id", "transcripts", `[]`, "synthetic-fireflies-002"},
+	{"fireflies", "transcripts", "id", "meetings", `[]`, "synthetic-fireflies-002"},
 	{"grain", "recordings", "id", "recordings", `[]`, "synthetic-grain-002"},
 	{"krisp", "meetings", "id", "meetings", `{"segments":[]}`, "019a4988d3f4755ea05e0ad1c5a1eaeb"},
 	{"circleback", "meetings", "id", "meetings", `[]`, "WRweb12iCBimU6Vo8cD7y"},

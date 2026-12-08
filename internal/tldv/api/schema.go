@@ -9,7 +9,7 @@ import (
 
 func ParseTranscriptItems(raw json.RawMessage) ([]TranscriptItem, error) {
 	var wrapped TranscriptResponse
-	if err := json.Unmarshal(raw, &wrapped); err == nil && wrapped.Data != nil {
+	if err := json.Unmarshal(raw, &wrapped); err == nil && (wrapped.Data != nil || wrapped.MeetingID != "") {
 		return parseSegmentList(wrapped.Data)
 	}
 	var segments []TranscriptSegmentRaw

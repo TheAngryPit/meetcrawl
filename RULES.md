@@ -21,6 +21,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | A privacy rule that sets `title_regex` makes `meetcrawl index` fail; it is never skipped. | `scripts/proof.sh` title_regex check | 2026-12-08: a `restricted` rule with `title_regex` was skipped in v0.1.0 and the meetings stayed visible to MCP as `private`. |
 | A meeting whose artifacts are all `shareable` is indexed as `shareable`. | `scripts/proof.sh` shareable check | 2026-12-08: the merge started at `private`, so no meeting could ever be `shareable`. |
 | `meetcrawl index` fails on an `[export_file] privacy_class` other than `private`. | `scripts/proof.sh` export_file privacy_class check | 2026-12-08: `restricted` there was ignored and the meetings stayed visible to MCP. |
+| One OpenWhispr note is one meeting, and its segment times count from the start of the recording. | `TestOpenWhisprFieldsOfOneNoteAreOneMeeting` and `TestFormatTranscript` | 2026-12-08: epoch-millisecond times printed as `[498922000:33:20]` and one note became two meetings. Fixtures held only the other form. |
 | The index rebuilds to the same rows. | `scripts/proof.sh` check 5 | none recorded |
 | Unknown source schemas fail closed. | `scripts/proof.sh` check 7 | none recorded |
 | No `crawlkit/remote` import; manifest is `crawlkit.control.v1`. | `scripts/proof.sh` check 6 | none recorded |

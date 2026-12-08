@@ -44,6 +44,16 @@ func TestFormatTranscript(t *testing.T) {
 			want: "[1:02:05] Microphone: Late.\n[00:01] Microphone: Early.",
 		},
 		{
+			name: "epoch milliseconds count from the start of the recording",
+			raw:  `[{"text":"First.","source":"mic","timestamp":1764583202000,"recordingStartTimestamp":1764583200000},{"text":"Later.","source":"mic","timestamp":1764583265000}]`,
+			want: "[00:02] Microphone: First.\n[01:05] Microphone: Later.",
+		},
+		{
+			name: "epoch milliseconds without a recording start count from the first segment",
+			raw:  `[{"text":"First.","source":"mic","timestamp":1764583202000},{"text":"Later.","source":"mic","timestamp":1764583265000}]`,
+			want: "[00:00] Microphone: First.\n[01:03] Microphone: Later.",
+		},
+		{
 			name: "blank segments are dropped",
 			raw:  `[{"text":"  ","source":"mic"},{"text":"Kept.","source":"mic"}]`,
 			want: "Microphone: Kept.",

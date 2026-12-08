@@ -92,9 +92,19 @@ func adhocMeetingID(row crawler.Row) (string, error) {
 		start = time.Unix(0, 0).UTC()
 	}
 	minute := start.UTC().Truncate(time.Minute).Format("2006-01-02T15:04")
-	payload := row.Source.String() + row.SourceID + minute
+	payload := row.Source.String() + recordingID(row) + minute
 	sum := sha256.Sum256([]byte(payload))
 	return "adhoc:" + hex.EncodeToString(sum[:]), nil
+}
+
+// recordingID drops the per-field suffix OpenWhispr artifacts carry, so the
+// transcript, notes and summary of one note are one meeting.
+func recordingID(row crawler.Row) string {
+	if row.Source != source.KindOpenWhispr {
+		return row.SourceID
+	}
+	id, _, _ := strings.Cut(row.SourceID, ":")
+	return id
 }
 
 func windowOverlaps(ev calendarEvent, row crawler.Row) bool {

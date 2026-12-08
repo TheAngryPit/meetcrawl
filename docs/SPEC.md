@@ -148,7 +148,7 @@ Opens each source archive DB with `store.OpenReadOnly` and writes only `meetcraw
 
 | Field / table | Rule |
 |---|---|
-| `meeting_id` | `sha256(iCalUID + "|" + event start UTC)` when calendar enrichment matched an event (or the artifact already carried a resolvable `calendar_event_id`). No event → `adhoc:` + sha256(source + source_id + start minute). |
+| `meeting_id` | `sha256(iCalUID + "|" + event start UTC)` when calendar enrichment matched an event (or the artifact already carried a resolvable `calendar_event_id`). No event → `adhoc:` + sha256(source + source_id + start minute), where an OpenWhispr source_id is its note id without the `:transcript`, `:notes` or `:summary` suffix. |
 | dedup | Many artifacts → one meeting. Identical normalized text (same `content_hash`) from two sources is stored once and lists both sources. |
 | `fidelity` | `transcript` > `notes` > `summary`; a meeting exposes the best available level plus the full list. |
 | `privacy_class` | `private` (default) · `restricted` (hidden from MCP unless allowlisted) · `shareable`. Set by config rules (`source`, `calendar_ical`; see section 10, item 6) and never inferred from content. |

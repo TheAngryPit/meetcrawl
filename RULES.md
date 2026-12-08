@@ -11,7 +11,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | `go vet` is clean. | `make vet` | none recorded |
 | `staticcheck` is clean. | `make staticcheck` | 2026-12-08: an unused SRT fidelity in `parse_test.go` (the test now asserts it) and an unused test field in `login_test.go`. |
 | No function the binary cannot reach. | `make deadcode` (`deadcode ./...`, pinned) | 2026-12-08: 122 unreachable functions, most copied whole between the phase adapters (`sqlguard.go` was byte-identical in 11 packages). |
-| No known vulnerability in code the binary reaches. | `make vulncheck` (`govulncheck`) | none recorded |
+| No known vulnerability in code the binary reaches. | `make vulncheck` (`govulncheck`) | CI built with `go 1.27.1` from `go.mod`, which reaches 13 standard-library vulnerabilities fixed in 1.27.2; `toolchain go1.27.4` pins the fixed release (2026-12-08). |
 | No secret anywhere in git history. | `make secrets` (`gitleaks` over the full history; CI checks out with `fetch-depth: 0`) | none recorded |
 | Tests pass, also under the race detector. | `make test`, `make test-race` | none recorded |
 | Required docs exist. No tracked `.env`, database outside `testdata/`, OAuth token or client secret. No AWS, GitHub, Slack or private-key material in tracked files. | `scripts/hygiene.sh` (`make hygiene`) | none recorded |

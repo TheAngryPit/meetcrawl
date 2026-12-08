@@ -2,9 +2,11 @@ module github.com/TheAngryPit/meetcrawl
 
 go 1.27.1
 
+toolchain go1.27.4
+
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.0
-	github.com/openclaw/crawlkit v0.17.3
+	github.com/openclaw/crawlkit v0.17.4
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/oauth2 v0.38.0

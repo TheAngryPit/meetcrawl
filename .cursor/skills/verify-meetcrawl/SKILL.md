@@ -31,7 +31,7 @@ cd "$REPO_ROOT"
 .cursor/skills/verify-meetcrawl/bin/meetcrawl-verify doctor
 ```
 
-It checks that `REPO_ROOT` is the git top level, that `go`, `sqlite3`, `sha256sum` and `make` are on `PATH`, and records the `docs/SPEC.md` hash. Fix anything it reports before driving.
+It checks that `REPO_ROOT` is the git top level, that `go`, `sqlite3`, `sha256sum` and `make` are on `PATH`, and records the hash of [docs/SPEC.md](../../../docs/SPEC.md). Fix anything it reports before driving.
 
 ## Drive
 
@@ -41,7 +41,7 @@ Read [features/README.md](features/README.md), pick a feature and run:
 .cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature <feature-id>
 ```
 
-Feature IDs are the file names in `features/` without `.md`. For a code change, drive `source-promises` and `phase1-headless-proof`. A drive fails if `docs/SPEC.md` changed during the run.
+Feature IDs are the file names in `features/` without `.md`. For a code change, drive `source-promises` and `phase1-headless-proof`. A drive fails if [docs/SPEC.md](../../../docs/SPEC.md) changed during the run.
 
 ## Evidence
 

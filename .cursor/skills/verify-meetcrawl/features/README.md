@@ -1,6 +1,6 @@
 # meetcrawl verification map
 
-This directory is the maintained source for verifying meetcrawl. Recipes drive the built binary on synthetic fixtures, the headless proof in docs/SPEC.md section 9, and the repo gates.
+This directory is the maintained source for verifying meetcrawl. Recipes drive the built binary on synthetic fixtures, the headless proof in [docs/SPEC.md](../../../../docs/SPEC.md) section 9, and the repo gates.
 
 ## Baseline preconditions
 
@@ -27,7 +27,6 @@ Each feature file uses exactly four H2 sections: `Sub-features`, `How to get to 
 ## Features
 
 - [source-promises](./source-promises.md) — no source writes, no snapshot left, 0700/0600 modes (ISC-1, ISC-2, ISC-5).
-
 - [required-docs-and-ci](./required-docs-and-ci.md) — README, spec, security, contributing, CODEOWNERS, dependabot, check workflow.
 - [secrets-and-tracked-forbidden](./secrets-and-tracked-forbidden.md) — CI docs/secret check and forbidden tracked paths.
 - [spec-integrity](./spec-integrity.md) — SPEC hash unchanged across the run.

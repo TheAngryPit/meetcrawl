@@ -1,6 +1,6 @@
 # Required docs and CI wiring
 
-A contributor (or agent) can confirm the spec-stage repo ships the required documentation and GitHub automation files before any Go code lands.
+A contributor (or agent) can confirm the repo ships the required documentation and GitHub automation files.
 
 ## Sub-features
 
@@ -25,4 +25,4 @@ Preconditions:
 ## Gotchas
 
 - LICENSE is enforced by CI but is not part of this feature ID; secrets feature runs the full docs list including LICENSE.
-- When `go.mod` appears, CI also runs `make check`; this feature still only checks file presence.
+- CI also runs `make check` and `scripts/proof.sh`; this feature only checks file presence.

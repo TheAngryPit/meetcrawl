@@ -395,7 +395,7 @@ run_title_regex_refused() {
   home="$(mktemp -d)"
   HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/title-regex.log" 2>&1
   HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/title-regex.log" 2>&1
-  cfg="$(data_root "${home}")/meetcrawl/config.toml"
+  cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
   sed 's/rules = \[\]/rules = [{title_regex = "standup", class = "restricted"}]/' "${cfg}" >"${cfg}.new"
   mv "${cfg}.new" "${cfg}"
   grep -q title_regex "${cfg}" || fail "title_regex rule not written to config"

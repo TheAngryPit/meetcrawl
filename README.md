@@ -132,7 +132,7 @@ A rule needs `class`: `private`, `restricted` or `shareable`. It can also set th
 - `source`: the source kind. `meetcrawl --json doctor` lists the kinds: `openwhispr`, `gmeet-gemini`, `export-file`, `grain` and so on. Note that `gmeet` is the sync name and `gmeet-gemini` is the kind.
 - `calendar_ical`: the iCalUID of the calendar event linked to the meeting. It matches only when the meeting has one, from the source or from calendar enrichment at index time.
 
-There is no rule by title: titles are not indexed, and `meetcrawl index` refuses a rule that sets `title_regex`.
+There is no rule by title: titles are not indexed, and `meetcrawl index` refuses a rule that sets `title_regex`. If you used one with v0.1.0, those meetings were not restricted: replace the rule and run `meetcrawl index` again. Until that succeeds, the old index is still what `meetcrawl mcp` serves.
 
 The first rule that matches sets the class. A class other than the three above makes `meetcrawl index` fail.
 

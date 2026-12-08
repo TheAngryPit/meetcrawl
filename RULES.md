@@ -20,7 +20,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | Unknown source schemas fail closed. | `scripts/proof.sh` check 7 | none recorded |
 | No `crawlkit/remote` import; manifest is `crawlkit.control.v1`. | `scripts/proof.sh` check 6 | none recorded |
 | The source snapshot is deleted after it is read. | `TestSyncLeavesNoCopyOfTheSourceDatabase` in `internal/whisp/sync` | #41: snapshot of the full OpenWhispr database stayed in the cache. |
-| The config directory is 0700 and `config.toml` is 0600, also when the directory already existed. | `TestSaveKeepsConfigDirPrivate` in `internal/meetcrawl/config` | 2026-12-08: crawlkit's `WriteTOML` created the config directory as 0755 under `XDG_CONFIG_HOME`. |
+| meetcrawl's own config directory is 0700 and `config.toml` is 0600, also when the directory already existed. A directory the user chose with `--config` keeps its mode. | `TestSaveKeepsOwnConfigDirPrivate` and `TestSaveLeavesUserChosenDirMode` in `internal/meetcrawl/config` | 2026-12-08: crawlkit's `WriteTOML` created the config directory as 0755 under `XDG_CONFIG_HOME`. The first fix then tightened any directory `--config` pointed at; K's review caught it. |
 | CI runs `make check` and `scripts/proof.sh` on every pull request and on `main`. | `.github/workflows/check.yml` | none recorded |
 
 ## Prose only (gaps)

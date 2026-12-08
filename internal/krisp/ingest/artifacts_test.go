@@ -21,7 +21,7 @@ func (emptyListClient) TranscriptItems(context.Context, string) ([]api.Transcrip
 
 func TestBuildArtifactsEmptyListFailsClosed(t *testing.T) {
 	t.Parallel()
-	_, err := ingest.BuildArtifacts(context.Background(), emptyListClient{}, ingest.Options{CrawlerVersion: "test"})
+	_, _, err := ingest.BuildArtifacts(context.Background(), emptyListClient{}, ingest.Options{CrawlerVersion: "test"})
 	if err == nil {
 		t.Fatal("BuildArtifacts() err = nil, want failure")
 	}

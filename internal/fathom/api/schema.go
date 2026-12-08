@@ -14,7 +14,7 @@ func ParseTranscriptItems(raw json.RawMessage) ([]TranscriptItem, error) {
 	var wrapper struct {
 		Transcript []json.RawMessage `json:"transcript"`
 	}
-	if err := json.Unmarshal(raw, &wrapper); err == nil && len(wrapper.Transcript) > 0 {
+	if err := json.Unmarshal(raw, &wrapper); err == nil && wrapper.Transcript != nil {
 		return parseTranscriptArray(wrapper.Transcript)
 	}
 	var arr []json.RawMessage

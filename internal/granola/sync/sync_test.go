@@ -1,10 +1,13 @@
 package sync_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/TheAngryPit/meetcrawl/internal/granola/config"
@@ -130,3 +133,60 @@ func mustRepoRoot(t *testing.T) string {
 type noSecrets struct{}
 
 func (noSecrets) Resolve(context.Context, string) (string, error) { return "", secret.ErrNotFound }
+
+func writeGranolaFixture(t *testing.T, transcripts ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	var notes []string
+	for i, body := range transcripts {
+		name := fmt.Sprintf("%d.json", i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		notes = append(notes, fmt.Sprintf(`{"id":"not_synthetic%05d","created_at":"2026-01-15T14:00:00Z","start_datetime":"2026-01-15T14:00:00Z","transcript_path":%q}`, i, name))
+	}
+	manifest := fmt.Sprintf(`{"version":1,"notes":[%s]}`, strings.Join(notes, ","))
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+const spokenTranscript = `[{"speaker":{"source":"microphone"},"text":"Synthetic line.","start_time":"2026-01-15T14:00:10Z","end_time":"2026-01-15T14:00:40Z"}]`
+
+func TestNoteWithoutTranscriptIsSkipped(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := config.Config{Version: 1, DBPath: filepath.Join(root, "granolacrawl.db"), CacheDir: filepath.Join(root, "cache"), LogDir: filepath.Join(root, "logs")}
+	result, err := sync.Run(context.Background(), cfg, sync.Options{FixtureDir: writeGranolaFixture(t, "[]", spokenTranscript), Secrets: noSecrets{}})
+	if err != nil {
+		t.Fatalf("Run() = %v", err)
+	}
+	if result.Artifacts != 1 || result.Outcome.Detail != "skipped 1 notes without a transcript" {
+		t.Fatalf("result = %+v, detail %q", result, result.Outcome.Detail)
+	}
+}
+
+func TestNoTranscriptAtAllKeepsTheArchive(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := config.Config{Version: 1, DBPath: filepath.Join(root, "granolacrawl.db"), CacheDir: filepath.Join(root, "cache"), LogDir: filepath.Join(root, "logs")}
+	if _, err := sync.Run(context.Background(), cfg, sync.Options{FixtureDir: writeGranolaFixture(t, spokenTranscript), Secrets: noSecrets{}}); err != nil {
+		t.Fatalf("seed Run() err = %v", err)
+	}
+	before, err := os.ReadFile(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = sync.Run(context.Background(), cfg, sync.Options{FixtureDir: writeGranolaFixture(t, "[]"), Secrets: noSecrets{}})
+	if err == nil || !strings.Contains(err.Error(), "none of the 1 notes has a transcript") {
+		t.Fatalf("Run() err = %v", err)
+	}
+	after, err := os.ReadFile(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("the failed sync changed the archive")
+	}
+}

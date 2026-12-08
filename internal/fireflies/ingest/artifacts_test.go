@@ -21,7 +21,7 @@ func (emptyListClient) Sentences(context.Context, string) ([]api.Sentence, error
 
 func TestBuildArtifactsEmptyListFailsClosed(t *testing.T) {
 	t.Parallel()
-	_, err := ingest.BuildArtifacts(context.Background(), emptyListClient{}, ingest.Options{CrawlerVersion: "test"})
+	_, _, err := ingest.BuildArtifacts(context.Background(), emptyListClient{}, ingest.Options{CrawlerVersion: "test"})
 	if err == nil {
 		t.Fatal("BuildArtifacts() err = nil, want failure")
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/TheAngryPit/meetcrawl/internal/source"
 	"io"
 	"net/http"
 	"strings"
@@ -93,6 +94,9 @@ func (c *LiveClient) TranscriptJSON(ctx context.Context, recordingID string) ([]
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return nil, &AuthError{Status: resp.StatusCode}
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("grain transcript %s: http %d", recordingID, resp.StatusCode)
 	}
@@ -121,6 +125,9 @@ func (c *LiveClient) postJSON(ctx context.Context, path string, body any, out an
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return &AuthError{Status: resp.StatusCode}
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("grain %s: %w", path, source.ErrHTTPNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("grain %s: http %d", path, resp.StatusCode)

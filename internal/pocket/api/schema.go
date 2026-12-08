@@ -11,12 +11,12 @@ func ParseTranscriptItems(raw json.RawMessage) ([]TranscriptItem, error) {
 	var detail recordingDetailResponse
 	if err := json.Unmarshal(raw, &detail); err == nil && detail.Data.ID != "" {
 		if detail.Data.Transcript == nil || len(detail.Data.Transcript.Segments) == 0 {
-			return nil, fmt.Errorf("transcript has no segments")
+			return nil, nil
 		}
 		return parseSegmentList(detail.Data.Transcript.Segments)
 	}
 	var envelope transcriptEnvelope
-	if err := json.Unmarshal(raw, &envelope); err == nil && len(envelope.Segments) > 0 {
+	if err := json.Unmarshal(raw, &envelope); err == nil && envelope.Segments != nil {
 		return parseSegmentList(envelope.Segments)
 	}
 	var segments []TranscriptSegmentRaw
@@ -27,9 +27,6 @@ func ParseTranscriptItems(raw json.RawMessage) ([]TranscriptItem, error) {
 }
 
 func parseSegmentList(segments []TranscriptSegmentRaw) ([]TranscriptItem, error) {
-	if len(segments) == 0 {
-		return nil, fmt.Errorf("transcript has no segments")
-	}
 	out := make([]TranscriptItem, 0, len(segments))
 	for i, seg := range segments {
 		text := strings.TrimSpace(seg.Text)

@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/TheAngryPit/meetcrawl/internal/source"
 	"io"
 	"net/http"
 	"net/url"
@@ -59,10 +61,13 @@ func (c *LiveClient) TranscriptItems(ctx context.Context, meetingID string) ([]T
 	path := "/meetings/" + url.PathEscape(meetingID) + "?fields=transcript"
 	var detail MeetingDetail
 	if err := c.getJSON(ctx, path, &detail); err != nil {
+		if errors.Is(err, source.ErrHTTPNotFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
-	if detail.Transcript == nil || len(detail.Transcript.Segments) == 0 {
-		return nil, fmt.Errorf("meeting %q has empty transcript", meetingID)
+	if detail.Transcript == nil {
+		return nil, nil
 	}
 	raw, err := json.Marshal(detail.Transcript)
 	if err != nil {
@@ -118,6 +123,9 @@ func (c *LiveClient) getJSON(ctx context.Context, path string, out any) error {
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		return &AuthError{Status: resp.StatusCode}
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("krisp %s: %w", path, source.ErrHTTPNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("krisp %s: http %d", path, resp.StatusCode)

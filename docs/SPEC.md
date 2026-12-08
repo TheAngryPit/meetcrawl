@@ -52,6 +52,8 @@ Snapshot, backup, mirror (Git) and embed/vector are **not used in phase 1**. Pro
 
 ## 5. Source adapters (`internal/source.Adapter`; registered in `internal/adapters/registry`)
 
+Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv, pocket) skips a meeting without a transcript (an empty one, or a 404 on its first transcript request) and counts it in the sync result. When no meeting has one, the sync fails and the archive stays as it was.
+
 **Adapter vs core boundary.** Anything that links or spans more than one source—calendar enrichment, meeting identity, cross-source dedup—lives in core (`meetcrawl index`, `internal/index`, `internal/calendar`), never inside a source adapter. Adapters only read their own source and write their private archive.
 
 **CLI (`meetcrawl`).** Commands: `init`, `doctor`, `sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket` (`all` syncs each source that is set up and skips the rest with a reason; it exits non-zero only when a source that is set up fails, and it takes no per-source flags. A source is set up when its OpenWhispr database or export `source_dir` exists, the Google OAuth token exists, or its API key resolves from the secret provider. The manifest `sync` command runs `meetcrawl sync --json --source all`, which is what crawlkit's scheduler runs), `index`, `status`, `search`, `metadata --json`, `mcp`, `auth` (gmeet OAuth). `--json` goes before the command. New sources ship by registering one adapter in the registry (no new binary; index and MCP unchanged).

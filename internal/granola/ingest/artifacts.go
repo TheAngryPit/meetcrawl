@@ -14,14 +14,15 @@ type Options struct {
 	CrawlerVersion string
 }
 
-func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]archive.StoredArtifact, error) {
+func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]archive.StoredArtifact, int, error) {
 	notes, err := client.ListNotesForSync(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(notes) == 0 {
-		return nil, fmt.Errorf("no granola notes returned")
+		return nil, 0, fmt.Errorf("no granola notes returned")
 	}
+	skipped := 0
 	version := strings.TrimSpace(opts.CrawlerVersion)
 	if version == "" {
 		version = "granolacrawl-dev"
@@ -31,20 +32,21 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 		note := summary.Note
 		items, err := client.TranscriptItems(ctx, note.ID)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		if len(items) == 0 {
-			return nil, fmt.Errorf("note %q has empty transcript", note.ID)
+		if !hasText(items) {
+			skipped++
+			continue
 		}
 		text, err := NormalizeTranscript(items)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		start, end := summary.Start, summary.End
 		if start.IsZero() {
 			start, end, err = api.WindowFromTranscript(items)
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		} else if end.IsZero() {
 			tStart, tEnd, wErr := api.WindowFromTranscript(items)
@@ -74,7 +76,19 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			CalendarEventID: summary.CalendarEventID,
 		})
 	}
-	return out, nil
+	if len(out) == 0 {
+		return nil, 0, fmt.Errorf("none of the %d notes has a transcript", len(notes))
+	}
+	return out, skipped, nil
+}
+
+func hasText(items []api.TranscriptItem) bool {
+	for _, item := range items {
+		if strings.TrimSpace(item.Text) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func NormalizeTranscript(items []api.TranscriptItem) (string, error) {

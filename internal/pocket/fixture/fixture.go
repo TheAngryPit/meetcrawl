@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 const LayoutVersion = 1
@@ -76,17 +75,4 @@ func ReadTranscript(dir, relPath string) (json.RawMessage, error) {
 		return nil, fmt.Errorf("read transcript %q: %w", relPath, err)
 	}
 	return json.RawMessage(data), nil
-}
-
-func ParseRFC3339(value string) (time.Time, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return time.Time{}, fmt.Errorf("timestamp is empty")
-	}
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
-		if ts, err := time.Parse(layout, value); err == nil {
-			return ts.UTC(), nil
-		}
-	}
-	return time.Time{}, fmt.Errorf("parse timestamp %q", value)
 }

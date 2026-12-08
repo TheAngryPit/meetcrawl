@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/TheAngryPit/meetcrawl/internal/fireflies/archive"
 	"github.com/TheAngryPit/meetcrawl/internal/fireflies/config"
 	"github.com/TheAngryPit/meetcrawl/internal/fireflies/sync"
 	"github.com/TheAngryPit/meetcrawl/internal/secret"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
+	ckstore "github.com/openclaw/crawlkit/store"
 )
 
 func TestSyncSupportedFixtureStoresCalendarID(t *testing.T) {
@@ -28,7 +28,7 @@ func TestSyncSupportedFixtureStoresCalendarID(t *testing.T) {
 	result, err := sync.Run(context.Background(), cfg, sync.Options{
 		FixtureDir:     fixtureDir,
 		CrawlerVersion: "fireflyescrawl-test",
-		Secrets:        secret.MapProvider{},
+		Secrets:        noSecrets{},
 	})
 	if err != nil {
 		t.Fatalf("Run() = %v", err)
@@ -36,7 +36,7 @@ func TestSyncSupportedFixtureStoresCalendarID(t *testing.T) {
 	if result.Code != source.OutcomeOK || result.Artifacts != 1 {
 		t.Fatalf("result = %+v", result)
 	}
-	store, err := archive.Open(context.Background(), cfg.DBPath)
+	store, err := ckstore.OpenReadOnly(context.Background(), cfg.DBPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestMissingSecretFailsClosed(t *testing.T) {
 	}
 	result, err := sync.Run(context.Background(), cfg, sync.Options{
 		CrawlerVersion: "fireflyescrawl-test",
-		Secrets:        secret.MapProvider{},
+		Secrets:        noSecrets{},
 	})
 	if err == nil {
 		t.Fatal("Run() err = nil, want failure")
@@ -94,7 +94,7 @@ func TestUnsupportedFixtureFailsClosed(t *testing.T) {
 	result, err := sync.Run(context.Background(), cfg, sync.Options{
 		FixtureDir:     fixtureDir,
 		CrawlerVersion: "fireflyescrawl-test",
-		Secrets:        secret.MapProvider{},
+		Secrets:        noSecrets{},
 	})
 	if !sync.IsUnsupportedSchema(err) {
 		t.Fatalf("Run() err = %v", err)
@@ -126,3 +126,7 @@ func mustRepoRoot(t *testing.T) string {
 		dir = parent
 	}
 }
+
+type noSecrets struct{}
+
+func (noSecrets) Resolve(context.Context, string) (string, error) { return "", secret.ErrNotFound }

@@ -12,7 +12,6 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	wconfig "github.com/TheAngryPit/meetcrawl/internal/whisp/config"
 	wsync "github.com/TheAngryPit/meetcrawl/internal/whisp/sync"
-	"github.com/TheAngryPit/meetcrawl/internal/whisp/testutil"
 	_ "modernc.org/sqlite"
 )
 
@@ -21,9 +20,7 @@ func TestRunSkipsArchivesThatDoNotExist(t *testing.T) {
 	root := t.TempDir()
 
 	sourceDB := filepath.Join(root, "openwhispr", "transcriptions.db")
-	if err := testutil.WriteSupportedDB(sourceDB); err != nil {
-		t.Fatalf("WriteSupportedDB() = %v", err)
-	}
+	copyOpenWhisprFixture(t, mustRepoRoot(t), sourceDB)
 	whispDB := filepath.Join(root, "whispcrawl.db")
 	if _, err := wsync.Run(context.Background(), wconfig.Config{
 		Version:  1,
@@ -72,9 +69,7 @@ func TestSourceMetadataKeepsWhatTheRecorderReportedNotTheCalendarEvent(t *testin
 	root := t.TempDir()
 	repoRoot := mustRepoRoot(t)
 	sourceDB := filepath.Join(root, "openwhispr", "transcriptions.db")
-	if err := testutil.WriteSupportedDB(sourceDB); err != nil {
-		t.Fatalf("WriteSupportedDB() = %v", err)
-	}
+	copyOpenWhisprFixture(t, repoRoot, sourceDB)
 	// The calendar fixture event runs 14:00 to 14:30 with 2 attendees and
 	// matches this note by calendar_event_id. The recorder saw 14:05 to 14:25
 	// and reported no participants.

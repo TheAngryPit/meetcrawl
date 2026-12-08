@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -143,25 +142,9 @@ type AuthError struct {
 	Status int
 }
 
-func AsAuthError(err error, target **AuthError) bool {
-	if err == nil {
-		return false
-	}
-	auth, ok := err.(*AuthError)
-	if !ok {
-		return false
-	}
-	*target = auth
-	return true
-}
-
 func (e *AuthError) Error() string {
 	if e == nil {
 		return "fathom api auth failed"
 	}
 	return fmt.Sprintf("fathom api auth failed (http %d)", e.Status)
-}
-
-func ParseRecordingID(recordingID string) (int64, error) {
-	return strconv.ParseInt(strings.TrimSpace(recordingID), 10, 64)
 }

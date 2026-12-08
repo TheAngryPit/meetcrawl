@@ -20,8 +20,8 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	wconfig "github.com/TheAngryPit/meetcrawl/internal/whisp/config"
 	wsync "github.com/TheAngryPit/meetcrawl/internal/whisp/sync"
-	"github.com/TheAngryPit/meetcrawl/internal/whisp/testutil"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	ckstore "github.com/openclaw/crawlkit/store"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -46,10 +46,7 @@ func TestStdioMCPSearchAndReadLog(t *testing.T) {
 		t.Skip("stdio MCP subprocess test")
 	}
 	cfgPath, readsPath, restrictedID := setupIndexedFixtures(t)
-	before, err := reads.CountRows(context.Background(), readsPath)
-	if err != nil {
-		t.Fatalf("count read_log before: %v", err)
-	}
+	before := countReadLog(t, readsPath)
 
 	cmd := mcpServerCommand(t, cfgPath)
 	ctx := context.Background()
@@ -98,13 +95,24 @@ func TestStdioMCPSearchAndReadLog(t *testing.T) {
 		t.Fatalf("restricted meeting leaked in search:\n%s", hiddenText)
 	}
 
-	after, err := reads.CountRows(context.Background(), readsPath)
-	if err != nil {
-		t.Fatalf("count read_log after: %v", err)
-	}
+	after := countReadLog(t, readsPath)
 	if after-before != 2 {
 		t.Fatalf("read_log rows added = %d, want 2 (one per search_meetings call)", after-before)
 	}
+}
+
+func countReadLog(t *testing.T, path string) int {
+	t.Helper()
+	store, err := ckstore.OpenReadOnly(context.Background(), path)
+	if err != nil {
+		t.Fatalf("open read_log: %v", err)
+	}
+	defer store.Close()
+	var count int
+	if err := store.DB().QueryRowContext(context.Background(), `select count(*) from read_log`).Scan(&count); err != nil {
+		t.Fatalf("count read_log: %v", err)
+	}
+	return count
 }
 
 func textFromResult(t *testing.T, res *sdkmcp.CallToolResult) string {
@@ -136,9 +144,7 @@ func setupIndexedFixtures(t *testing.T) (configPath, readsPath, restrictedMeetin
 
 	whispDB := filepath.Join(root, "whispcrawl.db")
 	sourceDB := filepath.Join(root, "openwhispr", "transcriptions.db")
-	if err := testutil.WriteSupportedDB(sourceDB); err != nil {
-		t.Fatalf("WriteSupportedDB: %v", err)
-	}
+	copyOpenWhisprFixture(t, repoRoot, sourceDB)
 	whispCfg := wconfig.Config{
 		Version:  1,
 		DBPath:   whispDB,
@@ -205,6 +211,20 @@ func setupIndexedFixtures(t *testing.T) (configPath, readsPath, restrictedMeetin
 		t.Fatalf("write config: %v", err)
 	}
 	return configPath, readsPath, restrictedMeetingID
+}
+
+func copyOpenWhisprFixture(t *testing.T, repoRoot, dst string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(repoRoot, "testdata", "fixtures", "openwhispr", "supported", "transcriptions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func calendarMeetingID(t *testing.T, icalUID, start string) string {

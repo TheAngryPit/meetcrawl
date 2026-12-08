@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TheAngryPit/meetcrawl/internal/index/reads"
 	mcpserver "github.com/TheAngryPit/meetcrawl/internal/mcp"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	ckstore "github.com/openclaw/crawlkit/store"
 )
 
 func main() {
@@ -31,7 +31,7 @@ func main() {
 	const wantReadLogDelta = 4
 
 	ctx := context.Background()
-	before, err := reads.CountRows(ctx, readsPath)
+	before, err := countReadLog(ctx, readsPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -88,7 +88,7 @@ func main() {
 	call("get_meeting", map[string]any{"meeting_id": shareableID}, false)
 	call("list_meetings", map[string]any{"limit": 50}, true)
 
-	after, err := reads.CountRows(ctx, readsPath)
+	after, err := countReadLog(ctx, readsPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -97,6 +97,17 @@ func main() {
 		fmt.Fprintf(os.Stderr, "read_log delta = %d, want %d (one row per tool call)\n", after-before, wantReadLogDelta)
 		os.Exit(1)
 	}
+}
+
+func countReadLog(ctx context.Context, path string) (int, error) {
+	store, err := ckstore.OpenReadOnly(ctx, path)
+	if err != nil {
+		return 0, err
+	}
+	defer store.Close()
+	var count int
+	err = store.DB().QueryRowContext(ctx, `select count(*) from read_log`).Scan(&count)
+	return count, err
 }
 
 func textFromResult(res *sdkmcp.CallToolResult) string {

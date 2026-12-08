@@ -16,17 +16,6 @@ const (
 	LayoutIOS
 )
 
-func (l Layout) String() string {
-	switch l {
-	case LayoutDesktop:
-		return "desktop"
-	case LayoutIOS:
-		return "ios"
-	default:
-		return "unknown"
-	}
-}
-
 // NotesLayoutDesktop is the macOS desktop OpenWhispr notes table whispcrawl supports.
 var NotesLayoutDesktop = []string{
 	"id",

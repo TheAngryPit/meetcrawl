@@ -173,18 +173,6 @@ type AuthError struct {
 	Status int
 }
 
-func AsAuthError(err error, target **AuthError) bool {
-	if err == nil {
-		return false
-	}
-	auth, ok := err.(*AuthError)
-	if !ok {
-		return false
-	}
-	*target = auth
-	return true
-}
-
 func (e *AuthError) Error() string {
 	if e == nil {
 		return "granola api auth failed"

@@ -3,20 +3,32 @@ package schema_test
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/TheAngryPit/meetcrawl/internal/whisp/schema"
-	"github.com/TheAngryPit/meetcrawl/internal/whisp/testutil"
 	_ "modernc.org/sqlite"
 )
+
+func copyOpenWhisprFixture(t *testing.T, layout, dst string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "fixtures", "openwhispr", layout, "transcriptions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestDetectDesktopLayout(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "desktop.db")
-	if err := testutil.WriteSupportedDB(path); err != nil {
-		t.Fatal(err)
-	}
+	copyOpenWhisprFixture(t, "supported", path)
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -34,9 +46,7 @@ func TestDetectDesktopLayout(t *testing.T) {
 func TestDetectIOSLayout(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "ios.db")
-	if err := testutil.WriteIOSSupportedDB(path); err != nil {
-		t.Fatal(err)
-	}
+	copyOpenWhisprFixture(t, "ios-supported", path)
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -54,9 +64,7 @@ func TestDetectIOSLayout(t *testing.T) {
 func TestUnsupportedLayoutFailsClosed(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "bad.db")
-	if err := testutil.WriteUnsupportedDB(path); err != nil {
-		t.Fatal(err)
-	}
+	copyOpenWhisprFixture(t, "unsupported", path)
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)

@@ -7,7 +7,6 @@ import (
 	"runtime"
 
 	ckconfig "github.com/openclaw/crawlkit/config"
-	"github.com/pelletier/go-toml/v2"
 )
 
 const (
@@ -44,60 +43,6 @@ func Defaults() (Config, string, error) {
 		SourceDB: DefaultOpenWhisprDB(),
 	}
 	return cfg, paths.ConfigPath, nil
-}
-
-func Load(configPath string) (Config, string, error) {
-	cfg, defaultPath, err := Defaults()
-	if err != nil {
-		return Config{}, "", err
-	}
-	resolved, err := App().ResolveConfigPath(configPath)
-	if err != nil {
-		return Config{}, "", err
-	}
-	if resolved == "" {
-		resolved = defaultPath
-	}
-	if _, err := os.Stat(resolved); err == nil {
-		if err := ckconfig.LoadTOML(resolved, &cfg); err != nil {
-			return Config{}, resolved, err
-		}
-	} else if !os.IsNotExist(err) {
-		return Config{}, resolved, err
-	}
-	cfg.DBPath = ckconfig.ExpandHome(cfg.DBPath)
-	cfg.CacheDir = ckconfig.ExpandHome(cfg.CacheDir)
-	cfg.LogDir = ckconfig.ExpandHome(cfg.LogDir)
-	cfg.SourceDB = ckconfig.ExpandHome(cfg.SourceDB)
-	if cfg.SourceDB == "" {
-		cfg.SourceDB = DefaultOpenWhisprDB()
-	}
-	if cfg.DBPath == "" {
-		paths, err := App().DefaultPaths()
-		if err != nil {
-			return Config{}, resolved, err
-		}
-		cfg.DBPath = paths.DBPath
-	}
-	if cfg.CacheDir == "" {
-		paths, err := App().DefaultPaths()
-		if err != nil {
-			return Config{}, resolved, err
-		}
-		cfg.CacheDir = paths.CacheDir
-	}
-	if cfg.LogDir == "" {
-		paths, err := App().DefaultPaths()
-		if err != nil {
-			return Config{}, resolved, err
-		}
-		cfg.LogDir = paths.LogDir
-	}
-	return cfg, resolved, nil
-}
-
-func Save(path string, cfg Config) error {
-	return ckconfig.WriteTOML(path, cfg, 0o600)
 }
 
 func EnsureDirs(cfg Config) error {
@@ -158,8 +103,4 @@ func dedupe(in []string) []string {
 		}
 	}
 	return out
-}
-
-func MarshalPreview(cfg Config) ([]byte, error) {
-	return toml.Marshal(cfg)
 }

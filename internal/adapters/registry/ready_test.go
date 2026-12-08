@@ -55,9 +55,9 @@ func TestSecretReady(t *testing.T) {
 		wantReady bool
 		wantIn    string
 	}{
-		{"present", secret.MapProvider{"k": "v"}, "k", true, ""},
-		{"fallback ref used when unset", secret.MapProvider{"fallback": "v"}, "", true, ""},
-		{"missing", secret.MapProvider{}, "k", false, "no secret k"},
+		{"present", MapSecrets{"k": "v"}, "k", true, ""},
+		{"fallback ref used when unset", MapSecrets{"fallback": "v"}, "", true, ""},
+		{"missing", MapSecrets{}, "k", false, "no secret k"},
 		{"store unavailable", failingProvider{errors.New("no keychain")}, "k", false, "unavailable: no keychain"},
 	}
 	for _, tt := range tests {

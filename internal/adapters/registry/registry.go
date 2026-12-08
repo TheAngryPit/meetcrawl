@@ -85,18 +85,6 @@ func Register(e Entry) {
 	regOrder = append(regOrder, e.Name)
 }
 
-// Unregister removes a registration (tests only).
-func Unregister(name Name) {
-	delete(byName, name)
-	filtered := regOrder[:0]
-	for _, n := range regOrder {
-		if n != name {
-			filtered = append(filtered, n)
-		}
-	}
-	regOrder = filtered
-}
-
 func init() {
 	Register(Entry{
 		Name:  "openwhispr",

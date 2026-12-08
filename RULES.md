@@ -10,6 +10,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | Go files are gofmt-formatted. | `make fmt` | none recorded |
 | `go vet` is clean. | `make vet` | none recorded |
 | `staticcheck` is clean. | `make staticcheck` | 2026-12-08: an unused SRT fidelity in `parse_test.go` (the test now asserts it) and an unused test field in `login_test.go`. |
+| No function the binary cannot reach. | `make deadcode` (`deadcode ./...`, pinned) | 2026-12-08: 122 unreachable functions, most copied whole between the phase adapters (`sqlguard.go` was byte-identical in 11 packages). |
 | No known vulnerability in code the binary reaches. | `make vulncheck` (`govulncheck`) | none recorded |
 | No secret anywhere in git history. | `make secrets` (`gitleaks` over the full history; CI checks out with `fetch-depth: 0`) | none recorded |
 | Tests pass, also under the race detector. | `make test`, `make test-race` | none recorded |
@@ -35,7 +36,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 
 A failure seen once is written here. The second time it gets a check.
 
-- 2026-12-08: `deadcode ./...` reports 122 unreachable functions, most of them copied whole between the phase adapters (`sqlguard.go` is byte-identical in 11 packages).
+None.
 
 ## Exceptions
 

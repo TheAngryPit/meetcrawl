@@ -29,11 +29,6 @@ func DefaultTokenStore(filePath string) TokenStore {
 	return TokenStore{FilePath: filePath, KeyringEnabled: true}
 }
 
-func (s TokenStore) HasToken() bool {
-	_, err := s.Load()
-	return err == nil
-}
-
 func (s TokenStore) Load() (*oauth2.Token, error) {
 	var keychainErr error
 	if s.KeyringEnabled {
@@ -110,54 +105,4 @@ func (s TokenStore) removeTokenFile() error {
 		return fmt.Errorf("remove stale oauth token file: %w", err)
 	}
 	return nil
-}
-
-// StorageInUse reports where a token would be loaded from ("keychain", "file", or "").
-func (s TokenStore) StorageInUse() string {
-	if s.KeyringEnabled {
-		if raw, err := s.keyring().Get(keyringService, keyringAccount); err == nil && strings.TrimSpace(raw) != "" {
-			return "keychain"
-		}
-	}
-	if strings.TrimSpace(s.FilePath) == "" {
-		return ""
-	}
-	if _, err := os.Stat(s.FilePath); err != nil {
-		return ""
-	}
-	if _, err := s.loadFromFile(); err == nil {
-		return "file"
-	}
-	return ""
-}
-
-func (s TokenStore) loadFromFile() (*oauth2.Token, error) {
-	data, err := os.ReadFile(s.FilePath)
-	if err != nil {
-		return nil, err
-	}
-	var tok oauth2.Token
-	if err := json.Unmarshal(data, &tok); err != nil {
-		return nil, err
-	}
-	return &tok, nil
-}
-
-func (s TokenStore) FileState() (exists bool, bytes int64) {
-	if strings.TrimSpace(s.FilePath) == "" {
-		return false, 0
-	}
-	info, err := os.Stat(s.FilePath)
-	if err != nil {
-		return false, 0
-	}
-	return true, info.Size()
-}
-
-func (s TokenStore) KeychainPresent() bool {
-	if !s.KeyringEnabled {
-		return false
-	}
-	_, err := s.keyring().Get(keyringService, keyringAccount)
-	return err == nil
 }

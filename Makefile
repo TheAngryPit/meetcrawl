@@ -1,6 +1,10 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help test test-race vet tidy tidy-check fmt hygiene verify-drive-test check
+STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
+GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
+GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.1
+
+.PHONY: help test test-race vet staticcheck vulncheck secrets tidy tidy-check fmt hygiene verify-drive-test check
 
 help:
 	@printf '%s\n' \
@@ -9,11 +13,14 @@ help:
 		'  test        Run unit tests.' \
 		'  test-race   Run tests with the race detector.' \
 		'  vet         Run go vet.' \
+		'  staticcheck Run staticcheck.' \
+		'  vulncheck   Fail on known vulnerabilities in code the binary reaches.' \
+		'  secrets     Scan the full git history for secrets with gitleaks.' \
 		'  tidy        Tidy go.mod and go.sum.' \
 		'  tidy-check  Fail if go.mod or go.sum need tidying.' \
 		'  fmt         Fail if any file needs gofmt.' \
 		'  hygiene     Fail on missing docs, tracked secrets or forbidden files.' \
-		'  check       Run tidy, fmt, hygiene, vet, unit tests, and race tests (GOWORK=off).'
+		'  check       Run tidy, fmt, hygiene, vet, staticcheck, vulncheck, secrets, unit tests, and race tests (GOWORK=off).'
 
 test:
 	GOWORK=off go test ./...
@@ -23,6 +30,15 @@ test-race:
 
 vet:
 	GOWORK=off go vet ./...
+
+staticcheck:
+	GOWORK=off go run $(STATICCHECK) ./...
+
+vulncheck:
+	GOWORK=off go run $(GOVULNCHECK) ./...
+
+secrets:
+	GOWORK=off go run $(GITLEAKS) git . --no-banner --redact
 
 tidy:
 	GOWORK=off go mod tidy
@@ -41,4 +57,4 @@ hygiene:
 verify-drive-test:
 	bash .cursor/skills/verify-meetcrawl/bin/test_drive_pipeline.sh
 
-check: tidy-check fmt hygiene vet test test-race verify-drive-test
+check: tidy-check fmt hygiene vet staticcheck vulncheck secrets test test-race verify-drive-test

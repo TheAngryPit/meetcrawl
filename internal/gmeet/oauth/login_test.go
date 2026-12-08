@@ -34,7 +34,6 @@ func (f *fakeExchanger) Exchange(_ context.Context, code, codeVerifier string) (
 type callbackInfo struct {
 	redirect string
 	state    string
-	authURL  string
 }
 
 func TestLoginLoopbackPKCEAndEphemeralPort(t *testing.T) {

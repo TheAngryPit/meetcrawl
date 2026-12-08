@@ -5,7 +5,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.1
 DEADCODE := golang.org/x/tools/cmd/deadcode@v0.53.0
 
-.PHONY: help test test-race vet staticcheck deadcode vulncheck secrets tidy tidy-check fmt hygiene verify-drive-test check
+.PHONY: help test test-race vet staticcheck deadcode vulncheck secrets tidy tidy-check fmt hygiene verify-drive-test release-check check
 
 help:
 	@printf '%s\n' \
@@ -22,7 +22,8 @@ help:
 		'  tidy-check  Fail if go.mod or go.sum need tidying.' \
 		'  fmt         Fail if any file needs gofmt.' \
 		'  hygiene     Fail on missing docs, tracked secrets or forbidden files.' \
-		'  check       Run tidy, fmt, hygiene, vet, staticcheck, deadcode, vulncheck, secrets, unit tests, and race tests (GOWORK=off).'
+		'  release-check Build the release archives for all four targets and verify their checksums.' \
+		'  check       Run tidy, fmt, hygiene, vet, staticcheck, deadcode, vulncheck, secrets, unit tests, race tests and release-check (GOWORK=off).'
 
 test:
 	GOWORK=off go test ./...
@@ -64,4 +65,11 @@ hygiene:
 verify-drive-test:
 	bash .cursor/skills/verify-meetcrawl/bin/test_drive_pipeline.sh
 
-check: tidy-check fmt hygiene vet staticcheck deadcode vulncheck secrets test test-race verify-drive-test
+release-check:
+	@set -e; \
+	dir="$$(mktemp -d)"; \
+	trap 'rm -rf "$$dir"' EXIT; \
+	bash scripts/release.sh 0.0.0-check "$$dir" >/dev/null; \
+	cd "$$dir" && shasum -a 256 -c checksums.txt
+
+check: tidy-check fmt hygiene vet staticcheck deadcode vulncheck secrets test test-race verify-drive-test release-check

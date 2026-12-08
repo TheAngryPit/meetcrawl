@@ -1,6 +1,6 @@
 package buildinfo
 
-const Version = "0.0.0-dev"
+var Version = "0.0.0-dev"
 
 type Info struct {
 	Name    string `json:"name"`

@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/TheAngryPit/meetcrawl/internal/source"
 	"io"
 	"net/http"
 	"net/url"
@@ -63,14 +65,14 @@ func (c *LiveClient) TranscriptItems(ctx context.Context, meetingID string) ([]T
 	path := "/public/recordings/" + url.PathEscape(meetingID) + "?" + q.Encode()
 	raw, err := c.getRaw(ctx, path)
 	if err != nil {
+		if errors.Is(err, source.ErrHTTPNotFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	items, err := ParseTranscriptItems(raw)
 	if err != nil {
 		return nil, err
-	}
-	if len(items) == 0 {
-		return nil, fmt.Errorf("recording %q has empty transcript", meetingID)
 	}
 	return items, nil
 }
@@ -138,6 +140,9 @@ func (c *LiveClient) getRaw(ctx context.Context, path string) ([]byte, error) {
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return nil, &AuthError{Status: resp.StatusCode}
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("pocket %s: %w", path, source.ErrHTTPNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("pocket %s: http %d", path, resp.StatusCode)

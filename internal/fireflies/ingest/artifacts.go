@@ -14,31 +14,33 @@ type Options struct {
 	CrawlerVersion string
 }
 
-func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]archive.StoredArtifact, error) {
+func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]archive.StoredArtifact, int, error) {
 	transcripts, err := client.ListTranscriptsForSync(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(transcripts) == 0 {
-		return nil, fmt.Errorf("no fireflies transcripts returned")
+		return nil, 0, fmt.Errorf("no fireflies transcripts returned")
 	}
 	version := strings.TrimSpace(opts.CrawlerVersion)
 	if version == "" {
 		version = "fireflyescrawl-dev"
 	}
 	var out []archive.StoredArtifact
+	skipped := 0
 	for _, summary := range transcripts {
 		tr := summary.Summary
 		sentences, err := client.Sentences(ctx, tr.ID)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if len(sentences) == 0 {
-			return nil, fmt.Errorf("transcript %q has empty sentences", tr.ID)
+			skipped++
+			continue
 		}
 		text, err := NormalizeTranscript(sentences)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		start, end := summary.Start, summary.End
 		if start.IsZero() {
@@ -50,7 +52,7 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			}
 			start, end, err = api.WindowFromDetail(detail, sentences)
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		} else if end.IsZero() {
 			if _, wEnd, wErr := api.WindowFromDetail(api.TranscriptDetail{ID: tr.ID, Date: tr.Date, DateString: tr.DateString}, sentences); wErr == nil {
@@ -77,7 +79,10 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			CalendarEventID: summary.CalendarID,
 		})
 	}
-	return out, nil
+	if len(out) == 0 {
+		return nil, 0, fmt.Errorf("none of the %d transcripts has a transcript", len(transcripts))
+	}
+	return out, skipped, nil
 }
 
 func NormalizeTranscript(sentences []api.Sentence) (string, error) {

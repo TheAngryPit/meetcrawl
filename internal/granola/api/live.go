@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/TheAngryPit/meetcrawl/internal/source"
 	"io"
 	"net/http"
 	"net/url"
@@ -118,7 +119,7 @@ func (c *LiveClient) TranscriptItems(ctx context.Context, noteID string) ([]Tran
 		}
 		var page TranscriptPage
 		if err := c.getJSON(ctx, path, &page); err != nil {
-			if cursor == "" && errors.Is(err, errNotFound) {
+			if cursor == "" && errors.Is(err, source.ErrHTTPNotFound) {
 				return nil, nil
 			}
 			return nil, err
@@ -161,7 +162,7 @@ func (c *LiveClient) getJSON(ctx context.Context, path string, out any) error {
 		return &AuthError{Status: resp.StatusCode}
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("granola %s: %w", path, errNotFound)
+		return fmt.Errorf("granola %s: %w", path, source.ErrHTTPNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("granola %s: http %d", path, resp.StatusCode)
@@ -175,8 +176,6 @@ func (c *LiveClient) getJSON(ctx context.Context, path string, out any) error {
 func (c *LiveClient) applyHeaders(req *http.Request) {
 	req.Header.Set("Authorization", "Bearer "+c.token)
 }
-
-var errNotFound = errors.New("http 404")
 
 type AuthError struct {
 	Status int

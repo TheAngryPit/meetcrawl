@@ -97,9 +97,6 @@ func (c *LiveClient) Sentences(ctx context.Context, transcriptID string) ([]Sent
 	if err != nil {
 		return nil, err
 	}
-	if len(detail.Sentences) == 0 {
-		return nil, fmt.Errorf("transcript %q has empty sentences", transcriptID)
-	}
 	out := make([]Sentence, 0, len(detail.Sentences))
 	for i, sentence := range detail.Sentences {
 		raw, err := json.Marshal(sentence)

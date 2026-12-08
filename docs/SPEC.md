@@ -52,6 +52,8 @@ Snapshot, backup, mirror (Git) and embed/vector are **not used in phase 1**. Pro
 
 ## 5. Source adapters (`internal/source.Adapter`; registered in `internal/adapters/registry`)
 
+Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv, pocket) skips a meeting without a transcript (an empty one, or a 404 on its first transcript request) and counts it in the sync result. When no meeting has one, the sync fails and the archive stays as it was.
+
 **Adapter vs core boundary.** Anything that links or spans more than one source—calendar enrichment, meeting identity, cross-source dedup—lives in core (`meetcrawl index`, `internal/index`, `internal/calendar`), never inside a source adapter. Adapters only read their own source and write their private archive.
 
 **CLI (`meetcrawl`).** Commands: `init`, `doctor`, `sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket` (`all` syncs each source that is set up and skips the rest with a reason; it exits non-zero only when a source that is set up fails, and it takes no per-source flags. A source is set up when its OpenWhispr database or export `source_dir` exists, the Google OAuth token exists, or its API key resolves from the secret provider. The manifest `sync` command runs `meetcrawl sync --json --source all`, which is what crawlkit's scheduler runs), `index`, `status`, `search`, `metadata --json`, `mcp`, `auth` (gmeet OAuth). `--json` goes before the command. New sources ship by registering one adapter in the registry (no new binary; index and MCP unchanged).
@@ -82,7 +84,7 @@ Snapshot, backup, mirror (Git) and embed/vector are **not used in phase 1**. Pro
 
 <!-- SPEC-FLAG: granola-rest-phase-adapter-2026-10-10 -->
 **granola adapter (`internal/adapters/granola`): Granola meeting transcripts (phase adapter, REST only).**
-- Live sync uses Granola public REST API (`https://public-api.granola.ai`) with Bearer API key auth, `GET /v1/notes` (cursor pagination), `GET /v1/notes/{note_id}` for `calendar_event.calendar_event_id` and scheduled times when present, and cursor-paginated `GET /v1/notes/{note_id}/transcript` (items with `speaker`, `text`, `start_time`, `end_time`). Transcripts only; no summaries, private notes, folders, or local Granola app database in this adapter. A note without a transcript is skipped and counted in the sync result; when no note has one, the sync fails and keeps the archive as it was.
+- Live sync uses Granola public REST API (`https://public-api.granola.ai`) with Bearer API key auth, `GET /v1/notes` (cursor pagination), `GET /v1/notes/{note_id}` for `calendar_event.calendar_event_id` and scheduled times when present, and cursor-paginated `GET /v1/notes/{note_id}/transcript` (items with `speaker`, `text`, `start_time`, `end_time`). Transcripts only; no summaries, private notes, folders, or local Granola app database in this adapter.
 - API key via shared `internal/secret` provider: macOS keychain account (default `[granola] api_key_ref = "granola-api-key"` under service `meetcrawl`) or 1Password `op read` on an `op://…` reference when `[secrets] provider = "op"`. Missing or invalid secret → sync fails closed with no archive artifacts; secrets never logged.
 - `calendar_event.calendar_event_id` is stored on the artifact when Granola returns it; core calendar enrichment unchanged. No invented calendar identifiers.
 - `meetcrawl sync --source granola --fixture <dir>` replays synthetic list/transcript fixtures (`testdata/fixtures/granola/`); CI and proof never call the live API.

@@ -9,7 +9,7 @@ import (
 
 func ParseTranscriptItems(raw json.RawMessage) ([]TranscriptItem, error) {
 	var wrapped TranscriptResponse
-	if err := json.Unmarshal(raw, &wrapped); err == nil && len(wrapped.Data) > 0 {
+	if err := json.Unmarshal(raw, &wrapped); err == nil && wrapped.Data != nil {
 		return parseSegmentList(wrapped.Data)
 	}
 	var segments []TranscriptSegmentRaw
@@ -20,9 +20,6 @@ func ParseTranscriptItems(raw json.RawMessage) ([]TranscriptItem, error) {
 }
 
 func parseSegmentList(segments []TranscriptSegmentRaw) ([]TranscriptItem, error) {
-	if len(segments) == 0 {
-		return nil, fmt.Errorf("transcript has no segments")
-	}
 	out := make([]TranscriptItem, 0, len(segments))
 	for i, seg := range segments {
 		text := strings.TrimSpace(seg.Text)

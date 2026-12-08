@@ -85,9 +85,7 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 		artifacts = append(artifacts, row.Artifact)
 	}
 	outcome := source.SyncOutcome{Code: source.OutcomeOK, Artifacts: artifacts}
-	if skipped > 0 {
-		outcome.Detail = fmt.Sprintf("skipped %d notes without a transcript", skipped)
-	}
+	outcome.Detail = source.SkippedDetail(skipped, "notes")
 	if err := outcome.Validate(); err != nil {
 		return Result{}, err
 	}

@@ -15,31 +15,33 @@ type Options struct {
 	CrawlerVersion string
 }
 
-func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]archive.StoredArtifact, error) {
+func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]archive.StoredArtifact, int, error) {
 	recordings, err := client.ListRecordings(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(recordings) == 0 {
-		return nil, fmt.Errorf("no grain recordings returned")
+		return nil, 0, fmt.Errorf("no grain recordings returned")
 	}
 	version := strings.TrimSpace(opts.CrawlerVersion)
 	if version == "" {
 		version = "graincrawl-dev"
 	}
 	var out []archive.StoredArtifact
+	skipped := 0
 	for _, summary := range recordings {
 		rec := summary.Recording
 		segments, err := client.TranscriptJSON(ctx, rec.ID)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if len(segments) == 0 {
-			return nil, fmt.Errorf("recording %q has empty transcript", rec.ID)
+			skipped++
+			continue
 		}
 		text, err := NormalizeTranscript(segments)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		revision := rec.StartDatetime
 		if revision == "" {
@@ -63,7 +65,10 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			CalendarEventID: calendarID,
 		})
 	}
-	return out, nil
+	if len(out) == 0 {
+		return nil, 0, fmt.Errorf("none of the %d recordings has a transcript", len(recordings))
+	}
+	return out, skipped, nil
 }
 
 func NormalizeTranscript(segments []api.TranscriptSegment) (string, error) {

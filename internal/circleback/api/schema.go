@@ -12,9 +12,6 @@ func ParseTranscriptItems(raw json.RawMessage) ([]TranscriptItem, error) {
 	if err := json.Unmarshal(raw, &segments); err != nil {
 		return nil, fmt.Errorf("transcript: expected array: %w", err)
 	}
-	if len(segments) == 0 {
-		return nil, fmt.Errorf("transcript has no segments")
-	}
 	out := make([]TranscriptItem, 0, len(segments))
 	for i, seg := range segments {
 		text := strings.TrimSpace(seg.Text)

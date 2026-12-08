@@ -14,31 +14,33 @@ type Options struct {
 	CrawlerVersion string
 }
 
-func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]archive.StoredArtifact, error) {
+func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]archive.StoredArtifact, int, error) {
 	meetings, err := client.ListMeetingsForSync(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if len(meetings) == 0 {
-		return nil, fmt.Errorf("no circleback meetings returned")
+		return nil, 0, fmt.Errorf("no circleback meetings returned")
 	}
 	version := strings.TrimSpace(opts.CrawlerVersion)
 	if version == "" {
 		version = "circlebackcrawl-dev"
 	}
 	var out []archive.StoredArtifact
+	skipped := 0
 	for _, meeting := range meetings {
 		meetingID := api.MeetingIDString(meeting.Summary.ID)
 		items, err := client.TranscriptItems(ctx, meetingID)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if len(items) == 0 {
-			return nil, fmt.Errorf("meeting %q has empty transcript", meetingID)
+			skipped++
+			continue
 		}
 		text, err := NormalizeTranscript(items)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		start, end := meeting.Start, meeting.End
 		if end.IsZero() {
@@ -66,7 +68,10 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			CalendarEventID: strings.TrimSpace(meeting.CalendarEventID),
 		})
 	}
-	return out, nil
+	if len(out) == 0 {
+		return nil, 0, fmt.Errorf("none of the %d meetings has a transcript", len(meetings))
+	}
+	return out, skipped, nil
 }
 
 func NormalizeTranscript(items []api.TranscriptItem) (string, error) {

@@ -718,6 +718,19 @@ func (c Config) SecretProvider() (secret.Provider, error) {
 }
 
 func Save(path string, cfg Config) error {
+	dir := filepath.Dir(ckconfig.ExpandHome(path))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create config dir: %w", err)
+	}
+	_, defaultPath, err := Defaults()
+	if err != nil {
+		return err
+	}
+	if dir == filepath.Dir(defaultPath) {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return fmt.Errorf("restrict config dir: %w", err)
+		}
+	}
 	return ckconfig.WriteTOML(path, cfg, 0o600)
 }
 

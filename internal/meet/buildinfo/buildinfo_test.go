@@ -21,7 +21,10 @@ func TestResolveVersion(t *testing.T) {
 	}{
 		{"release build stamps the version", "0.1.0", module("v9.9.9"), "0.1.0"},
 		{"go install of a tag reports the tag", devVersion, module("v0.1.0"), "0.1.0"},
-		{"go install of a commit reports its pseudo-version", devVersion, module("v0.0.0-20261208105832-23951c4bac7f"), "0.0.0-20261208105832-23951c4bac7f"},
+		{"go install of a commit stays dev", devVersion, module("v0.0.0-20261208105832-23951c4bac7f"), devVersion},
+		{"build in a git checkout stays dev", devVersion, module("v0.0.0-20261208111044-6002d078bde7+dirty"), devVersion},
+		{"pre-release tag after a pseudo base stays dev", devVersion, module("v0.1.1-0.20261208111044-6002d078bde7"), devVersion},
+		{"go install of a pre-release tag reports it", devVersion, module("v0.2.0-rc.1"), "0.2.0-rc.1"},
 		{"source build without a module version stays dev", devVersion, module("(devel)"), devVersion},
 		{"no build info stays dev", devVersion, noInfo, devVersion},
 	}

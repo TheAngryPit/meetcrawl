@@ -1,6 +1,7 @@
 package buildinfo
 
 import (
+	"regexp"
 	"runtime/debug"
 	"strings"
 )
@@ -8,6 +9,8 @@ import (
 const devVersion = "0.0.0-dev"
 
 var Version = devVersion
+
+var pseudoVersion = regexp.MustCompile(`[-.][0-9]{14}-[0-9a-f]{12}$`)
 
 type Info struct {
 	Name    string `json:"name"`
@@ -23,8 +26,12 @@ func resolve(stamped string, read func() (*debug.BuildInfo, bool)) string {
 		return stamped
 	}
 	info, ok := read()
-	if !ok || info.Main.Version == "" || info.Main.Version == "(devel)" {
+	if !ok || !isRelease(info.Main.Version) {
 		return stamped
 	}
 	return strings.TrimPrefix(info.Main.Version, "v")
+}
+
+func isRelease(v string) bool {
+	return strings.HasPrefix(v, "v") && !strings.Contains(v, "+") && !pseudoVersion.MatchString(v)
 }

@@ -65,7 +65,7 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 		version = "granolacrawl-dev"
 	}
 
-	stored, err := ingest.BuildArtifacts(ctx, client, ingest.Options{CrawlerVersion: version})
+	stored, skipped, err := ingest.BuildArtifacts(ctx, client, ingest.Options{CrawlerVersion: version})
 	if err != nil {
 		if isUnsupported(err) || isUnsupportedPayload(err) {
 			return failSchema(fixtureDir, err)
@@ -85,6 +85,9 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 		artifacts = append(artifacts, row.Artifact)
 	}
 	outcome := source.SyncOutcome{Code: source.OutcomeOK, Artifacts: artifacts}
+	if skipped > 0 {
+		outcome.Detail = fmt.Sprintf("skipped %d notes without a transcript", skipped)
+	}
 	if err := outcome.Validate(); err != nil {
 		return Result{}, err
 	}
@@ -104,6 +107,7 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 
 	res := Result{
 		Code:      outcome.Code,
+		Detail:    outcome.Detail,
 		Artifacts: len(artifacts),
 		Fixture:   fixtureDir,
 		Outcome:   outcome,

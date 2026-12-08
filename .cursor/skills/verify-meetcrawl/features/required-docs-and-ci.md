@@ -20,7 +20,7 @@ Preconditions:
 - `meetcrawl-verify doctor` exited 0 and wrote `$EVIDENCE_DIR/spec.sha256`.
 
 - **List required paths.** Run `"$REPO_ROOT/.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify" drive --feature required-docs-and-ci`. Stdout lists `present` for each required file or reports `missing`.
-- **Proof.** Exit code 0 and `$EVIDENCE_DIR/drive.log` contains `present` for all seven paths.
+- **Proof.** Exit code 0 and `$EVIDENCE_DIR/drive-<feature-id>.log` contains `present` for all seven paths.
 
 ## Gotchas
 

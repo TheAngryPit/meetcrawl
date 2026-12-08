@@ -7,7 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 fail=0
 
-for f in README.md docs/SPEC.md SECURITY.md CONTRIBUTING.md LICENSE; do
+for f in README.md docs/SPEC.md docs/ISA.md AGENTS.md RULES.md SECURITY.md CONTRIBUTING.md LICENSE; do
   if [ ! -f "$f" ]; then
     echo "missing $f"
     fail=1

@@ -42,29 +42,44 @@ index_db() { find "$HOME_DIR" -path '*meetcrawl/meetcrawl.db'; }
 
 classes() { sqlite3 "$(index_db)" "select privacy_class || ':' || count(*) from meetings group by privacy_class;"; }
 
-mcp_visible() {
+mcp_call() {
+  local tool="$1" args="$2"
   {
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}'
     printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-    printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_meetings","arguments":{}}}'
+    printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"%s","arguments":%s}}\n' "$tool" "$args"
     sleep 2
-  } | run mcp >"$HOME_DIR/mcp.out"
-  grep -q '"id":2' "$HOME_DIR/mcp.out" || fail "no list_meetings reply"
-  { grep -o '\\\?"meeting_id\\\?":' "$HOME_DIR/mcp.out" || true; } | wc -l | tr -d ' '
+  } | run mcp >"$HOME_DIR/mcp.out" || fail "$tool: mcp exited non-zero"
+  grep -q '"id":2' "$HOME_DIR/mcp.out" || fail "$tool: no reply"
+}
+
+count_in_reply() { { grep -o "$1" "$HOME_DIR/mcp.out" || true; } | wc -l | tr -d ' '; }
+
+mcp_read() {
+  local id
+  id="$(sqlite3 "$(index_db)" "select meeting_id from meetings order by meeting_id limit 1;")"
+  [[ -n "$id" ]] || fail "index has no meeting"
+  mcp_call list_meetings '{}'
+  LISTED="$(count_in_reply '\\\?"meeting_id\\\?":')"
+  mcp_call search_meetings '{"query":"standup"}'
+  SEARCHED="$(count_in_reply '\\\?"meeting_id\\\?":')"
+  mcp_call get_meeting "{\"meeting_id\":\"$id\"}"
+  FETCHED="$(count_in_reply 'Synthetic standup transcript')"
 }
 
 expect_index() {
-  local name="$1" want_class="$2" want_visible="$3" got visible
+  local name="$1" want_class="$2" want_visible="$3" got
   run index >/dev/null 2>&1 || fail "$name: index failed"
   got="$(classes)"
   [[ "$got" == "$want_class" ]] || fail "$name: classes=$got want $want_class"
-  visible="$(mcp_visible)"
+  mcp_read
+  local seen="list=$LISTED search=$SEARCHED get=$FETCHED"
   if [[ "$want_visible" == none ]]; then
-    [[ "$visible" == 0 ]] || fail "$name: MCP lists $visible meetings, want none"
+    [[ "$LISTED$SEARCHED$FETCHED" == 000 ]] || fail "$name: MCP leaks restricted meetings, $seen"
   else
-    [[ "$visible" != 0 ]] || fail "$name: MCP lists none"
+    [[ "$LISTED" != 0 && "$SEARCHED" != 0 && "$FETCHED" != 0 ]] || fail "$name: MCP hides meetings, $seen"
   fi
-  echo "[privacy] ok $name: $got, mcp ids=$visible"
+  echo "[privacy] ok $name: $got, $seen"
 }
 
 expect_refused() {
@@ -99,7 +114,8 @@ new_home stale
 expect_index stale-before private:4 some
 configure stale "$(rule 'title_regex = "x", class = "restricted"')"
 expect_refused stale-refused "title_regex is not supported"
-[[ "$(mcp_visible)" != 0 ]] || fail "stale: old index is no longer served"
+mcp_read
+[[ "$LISTED" != 0 && "$SEARCHED" != 0 && "$FETCHED" != 0 ]] || fail "stale: old index is no longer served"
 configure stale "$(rule 'source = "export-file", class = "restricted"')"
 expect_index stale-fixed restricted:4 none
 

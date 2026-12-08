@@ -6,7 +6,7 @@ A user decides which meetings an agent may read. `restricted` meetings are hidde
 
 - `default-private`: with no rule, meetings are `private` and MCP lists them.
 - `shareable`: a `shareable` rule yields `shareable` meetings, visible to MCP.
-- `restricted-hidden`: a `restricted` rule yields `restricted` meetings and MCP lists none.
+- `restricted-hidden`: a `restricted` rule yields `restricted` meetings and `list_meetings`, `search_meetings` and `get_meeting` return none of them.
 - `title-regex-refused`: a rule with `title_regex` fails the index and writes no database.
 - `export-class-refused`: `[export_file] privacy_class` other than `private` fails the index and writes no database.
 - `old-index-served`: after a refused index, MCP still serves the previous index until an index succeeds.
@@ -17,7 +17,7 @@ A user decides which meetings an agent may read. `restricted` meetings are hidde
 
 ## Driving it with meetcrawl-verify
 
-- Run `.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature privacy-rules`.
+- Run `meetcrawl-verify doctor`, then `.cursor/skills/verify-meetcrawl/bin/meetcrawl-verify drive --feature privacy-rules` with the same `RUN_ID`.
 - Pass: exit 0 and `drive-<feature-id>.log` ends with `[privacy] privacy rules ok` and `drive ok feature=privacy-rules`.
 - Set `MEETCRAWL_BIN=<path>` to drive a downloaded release instead of a build of the checkout. The first log line names the binary and its version.
 
@@ -25,4 +25,5 @@ A user decides which meetings an agent may read. `restricted` meetings are hidde
 
 - `shareable` and `private` look the same through MCP. Read the class from the index database.
 - The probe covers one source. Merged meetings take the strictest class, which `internal/index/privacy_merge_test.go` covers.
+- `[mcp] restricted_allowlist` is not driven here.
 - `calendar_ical` rules are covered by `scripts/proof.sh`, not by this drive.

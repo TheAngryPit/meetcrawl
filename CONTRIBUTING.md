@@ -12,4 +12,4 @@ Open a pull request. On a clean Linux runner with no network credentials, this c
 make check && scripts/proof.sh
 ```
 
-Phase 1 ships `scripts/proof.sh` at the repository root.
+`scripts/proof.sh` lives in the `scripts/` directory. Run it from the repository root.

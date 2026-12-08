@@ -28,7 +28,7 @@ The folder list is a scope filter. Ingest still requires a Gemini title match an
 
 ## OAuth paths
 
-Under `[gmeet]`, `oauth_client_path` and `token_path` point at the desktop OAuth client JSON and the token store. Run **`meetcrawl auth`** (optional `--client <path>`, `--manual`). Scopes stay read-only: `drive.readonly` and `calendar.events.readonly`.
+Under `[gmeet]`, `oauth_client_path` and `token_path` point at the desktop OAuth client JSON and the token store. The defaults are `~/.config/gmeetcrawl/oauth-client.json` and `~/.config/gmeetcrawl/token.json`, on Linux and on macOS. Put the client file at `oauth_client_path`, or let `meetcrawl auth --client <path>` copy it there. Run **`meetcrawl auth`** (optional `--client <path>`, `--manual`). Scopes stay read-only: `drive.readonly` and `calendar.events.readonly`.
 
 Calendar enrichment at **`meetcrawl index`** can reuse the same token paths via `[calendar]` or `[gmeet]`.
 

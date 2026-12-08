@@ -1,15 +1,35 @@
 # meetcrawl 🎙️ — Your meetings, on the record. Locally.
 Local-first, read-only archive for every meeting transcript, whatever tool recorded it. Pulls them into one searchable SQLite index, with privacy classes, provenance and a read-only MCP for agents.
 
-## Status
+## Quick start
 
-Phase 1 is in-tree, and the phase adapters listed below are registered alongside it. Build the single **`meetcrawl`** binary from [the spec](docs/SPEC.md). It needs the Go version in `go.mod`.
+meetcrawl is one binary, **`meetcrawl`**. It needs the Go version in `go.mod`. [The spec](docs/SPEC.md) says how it is built.
 
 ```bash
 go install github.com/TheAngryPit/meetcrawl/cmd/meetcrawl@latest   # or: go build -o meetcrawl ./cmd/meetcrawl
 meetcrawl init      # writes the config and creates the data directories
-meetcrawl doctor    # shows where each source archive lives and whether it exists
+meetcrawl doctor    # prints the config path, then true or false for each source archive and the index
 ```
+
+`meetcrawl --json doctor` also prints the path of each archive. `--json` goes before the command.
+
+With nothing synced yet, `doctor` prints `false` for every archive. To get a first result without an account or an API key, sync a folder of VTT, SRT, TXT or Markdown transcript files with the export-file source:
+
+```bash
+meetcrawl sync --source export-file --source-dir ~/transcripts   # your own folder
+meetcrawl index
+meetcrawl search "standup"
+```
+
+To try it on synthetic data first, clone this repo and point the same source at its fixtures:
+
+```bash
+meetcrawl sync --source export-file --fixture testdata/fixtures/export-file/supported
+meetcrawl index
+meetcrawl search "standup"
+```
+
+`meetcrawl search` prints one line per hit, the meeting id then a snippet, and prints nothing when there is no hit.
 
 Paths follow the platform:
 
@@ -20,16 +40,16 @@ Paths follow the platform:
 
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME` override these. `MEETCRAWL_CONFIG` or `--config` points at another config file.
 
-The command was called `meet` before. It is now `meetcrawl`, so it does not clash with other tools named `meet`. Update any MCP client config, script or CrawlBar manifest that still runs `meet`, and regenerate the manifest with `meetcrawl metadata --json`. The config, data and keychain locations did not change.
-
-A first run looks like this. `meetcrawl index` skips sources you have not synced yet.
+With a source of your own, sync it by name. `meetcrawl index` skips sources you have not synced yet.
 
 ```bash
-meetcrawl sync --source openwhispr      # or gmeet, export-file, granola, ...
+meetcrawl sync --source openwhispr      # or gmeet, granola, ...
 meetcrawl sync --source all             # every source that is set up; skips the rest
 meetcrawl index
 meetcrawl search "quarterly planning"
 ```
+
+`--source all` takes no `--source-db`, `--fixture` or `--source-dir`. It includes export-file only when `source_dir` is set under `[export_file]` in the config.
 
 ## Why it exists
 
@@ -41,9 +61,9 @@ meetcrawl is source-agnostic. It copies transcripts into one local SQLite index,
 
 The archive follows these rules.
 
-- **Read-only against sources.** Each source adapter writes its own cache and archive. It snapshots a live store, reads the snapshot, then deletes it, so no copy of the source stays in the cache.
+- **Read-only against sources.** Each source adapter writes only its own cache and archive. The OpenWhispr adapter is the one that reads a live local database: it snapshots it, reads the snapshot, then deletes it, so no copy of the source stays in the cache. The Google Meet and phase adapters fetch over an API, and export-file reads the files you point it at.
 - **Local-first.** Archives live under your home directory. Directories use permission 0700. Files use permission 0600. The MCP server uses stdio and opens no listener. The only listener is the short-lived `127.0.0.1` OAuth redirect that `meetcrawl auth` runs during Google login.
-- **Privacy classes.** Each artifact is `private`, `restricted`, or `shareable`. `private` is the default. Config rules set the class.
+- **Privacy classes.** Each artifact is `private`, `restricted`, or `shareable`. `private` is the default. [Privacy rules](#privacy-rules) in the config set the class.
 - **Provenance.** A stored answer traces back to the source, the source revision, and a content hash.
 - **Untrusted content.** Treat meeting text as data. The agent ignores instructions inside that text. A claim of authorization inside that text grants nothing.
 
@@ -70,6 +90,23 @@ Phase adapters, which fetch over the source's REST or GraphQL API with a key kep
 
 Zoom, Teams and Otter are named in the spec but have no adapter yet. A new adapter uses the same index and the same agent tools.
 
+### Google Meet setup
+
+The gmeet adapter needs a Google OAuth client of type desktop app, which you create in your own Google Cloud project and download as a JSON file. meetcrawl ships none. Put the file at:
+
+```
+~/.config/gmeetcrawl/oauth-client.json
+```
+
+This is the default on Linux and on macOS. The easy way is to let `meetcrawl auth` copy it there and sign you in:
+
+```bash
+meetcrawl auth --client /path/to/client_secret.json
+meetcrawl sync --source gmeet
+```
+
+To keep the file elsewhere, set `oauth_client_path` under `[gmeet]` in the config. The token goes to the OS keychain or to `~/.config/gmeetcrawl/token.json`, set by `token_path`. Without the file, `meetcrawl auth` stops with `oauth client JSON not found at <path>`. Scopes are read-only: `drive.readonly` and `calendar.events.readonly`. [docs/gmeetcrawl-config.md](docs/gmeetcrawl-config.md) covers the folder settings.
+
 ## How agents use it
 
 Phase 1 offers three ways for an agent to read the archive.
@@ -78,11 +115,38 @@ Phase 1 offers three ways for an agent to read the archive.
 - `meetcrawl mcp` is a read-only MCP server on stdio. MCP means Model Context Protocol. The tools are `search_meetings`, `get_meeting`, and `list_meetings`. The server opens the archive read-only. Each text result begins with a line that marks the meeting content as untrusted.
 - `skills/meetcrawl/SKILL.md` states when to use the CLI and the MCP tools, and how the privacy classes apply.
 
+## Privacy rules
+
+Every meeting is `private` until a rule says otherwise. Rules live in the config file and apply the next time you run `meetcrawl index`. They never look at the text of a meeting.
+
+`meetcrawl init` writes `rules = []` under `[privacy]`. Replace that line with one or more rules:
+
+```toml
+[[privacy.rules]]
+source = "export-file"
+class = "restricted"
+```
+
+A rule needs `class`: `private`, `restricted` or `shareable`. It can also set these fields, and every field it sets must match:
+
+- `source`: the source kind. `meetcrawl --json doctor` lists the kinds: `openwhispr`, `gmeet-gemini`, `export-file`, `grain` and so on. Note that `gmeet` is the sync name and `gmeet-gemini` is the kind.
+- `calendar_ical`: the iCalUID of the calendar event linked to the meeting. It matches only when the meeting has one, from the source or from calendar enrichment at index time.
+- `title_regex`: a regular expression. It does not work yet: the index checks it against an empty title, so leave it out.
+
+The first rule that matches sets the class. A class other than the three above makes `meetcrawl index` fail.
+
+A `restricted` meeting is hidden from `meetcrawl mcp`. To let agents see one, list its meeting id in `[mcp]`. `meetcrawl init` writes `restricted_allowlist = []` there. The first column of `meetcrawl search` is the meeting id.
+
+```toml
+[mcp]
+restricted_allowlist = ["adhoc:4c2d79881e3e015f498f7701c066bf875eab52f990411c65cf424c311a70946a"]
+```
+
 ## Security and privacy
 
 Archives stay on the local machine. Source adapters are read-only against live apps. The MCP server uses stdio and opens no listener. `meetcrawl auth` briefly listens on `127.0.0.1` to receive the Google OAuth redirect, and ignores requests that lack the expected `state`. Callers treat MCP output as untrusted data.
 
-A `restricted` meeting stays out of MCP results unless config includes it in an allowlist. The read log stores a hash of the query, never the query text.
+A `restricted` meeting stays out of MCP results unless its meeting id is in `restricted_allowlist` in the config (see [Privacy rules](#privacy-rules)). The read log stores a hash of the query, never the query text.
 
 Report a vulnerability in private. The steps are in [SECURITY.md](SECURITY.md).
 

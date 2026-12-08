@@ -3,7 +3,6 @@ package archive
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/source"
@@ -58,20 +57,6 @@ func (s *Store) Close() error {
 		return nil
 	}
 	return s.inner.Close()
-}
-
-func (s *Store) Path() string {
-	if s == nil || s.inner == nil {
-		return ""
-	}
-	return s.inner.Path()
-}
-
-func (s *Store) DB() *sql.DB {
-	if s == nil || s.inner == nil {
-		return nil
-	}
-	return s.inner.DB()
 }
 
 func (s *Store) ReplaceArtifacts(ctx context.Context, artifacts []StoredArtifact, crawlerVersion string, finishedAt time.Time) error {
@@ -143,68 +128,4 @@ insert into sync_runs(code, detail, artifact_count, finished_at)
 values (?, ?, ?, ?)
 `, code, detail, artifactCount, finishedAt.UTC().Format(time.RFC3339Nano))
 	return err
-}
-
-func (s *Store) ArtifactCount(ctx context.Context) (int, error) {
-	var count int
-	err := s.inner.DB().QueryRowContext(ctx, `select count(*) from artifacts`).Scan(&count)
-	return count, err
-}
-
-func (s *Store) Status(ctx context.Context) (Status, error) {
-	st := Status{DBPath: s.Path()}
-	if err := s.inner.DB().QueryRowContext(ctx, `select count(*) from artifacts`).Scan(&st.Artifacts); err != nil {
-		return Status{}, err
-	}
-	if err := s.inner.DB().QueryRowContext(ctx, `select count(*) from sync_runs`).Scan(&st.SyncRuns); err != nil {
-		return Status{}, err
-	}
-	var last sql.NullString
-	if err := s.inner.DB().QueryRowContext(ctx, `select max(finished_at) from sync_runs`).Scan(&last); err != nil {
-		return Status{}, err
-	}
-	if last.Valid {
-		if ts, err := time.Parse(time.RFC3339Nano, last.String); err == nil {
-			st.LastSync = ts
-		}
-	}
-	return st, nil
-}
-
-func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	ftsQuery := ckstore.FTS5TokenQuery(query)
-	if ftsQuery == "" {
-		return nil, fmt.Errorf("empty search query")
-	}
-	rows, err := s.inner.DB().QueryContext(ctx, `
-select a.source_id, a.fidelity, snippet(artifacts_fts, 0, '', '', '…', 32), a.source_revision
-from artifacts_fts
-join artifacts a on a.rowid = artifacts_fts.rowid
-where artifacts_fts match ?
-limit ?
-`, ftsQuery, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var hits []SearchHit
-	for rows.Next() {
-		var hit SearchHit
-		if err := rows.Scan(&hit.SourceID, &hit.Fidelity, &hit.Snippet, &hit.SourceRevision); err != nil {
-			return nil, err
-		}
-		hits = append(hits, hit)
-	}
-	return hits, rows.Err()
-}
-
-func (s *Store) QueryReadOnly(ctx context.Context, query string) (ckstore.QueryResult, error) {
-	query = trimSQL(query)
-	if !IsReadOnlySQL(query) {
-		return ckstore.QueryResult{}, fmt.Errorf("only read-only sql is allowed")
-	}
-	return s.inner.Query(ctx, query)
 }

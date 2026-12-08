@@ -12,17 +12,28 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	"github.com/TheAngryPit/meetcrawl/internal/whisp/config"
 	"github.com/TheAngryPit/meetcrawl/internal/whisp/sync"
-	"github.com/TheAngryPit/meetcrawl/internal/whisp/testutil"
 	_ "modernc.org/sqlite"
 )
+
+func copyOpenWhisprFixture(t *testing.T, layout, dst string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "fixtures", "openwhispr", layout, "transcriptions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestUnsupportedSchemaFailsClosed(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	sourceDB := filepath.Join(root, "unsupported", "transcriptions.db")
-	if err := testutil.WriteUnsupportedDB(sourceDB); err != nil {
-		t.Fatalf("WriteUnsupportedDB() = %v", err)
-	}
+	copyOpenWhisprFixture(t, "unsupported", sourceDB)
 	cfg := config.Config{
 		Version:  1,
 		DBPath:   filepath.Join(root, "whispcrawl.db"),
@@ -51,9 +62,7 @@ func TestSyncIOSSupportedFixture(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	sourceDB := filepath.Join(root, "source", "transcriptions.db")
-	if err := testutil.WriteIOSSupportedDB(sourceDB); err != nil {
-		t.Fatalf("WriteIOSSupportedDB() = %v", err)
-	}
+	copyOpenWhisprFixture(t, "ios-supported", sourceDB)
 	cfg := config.Config{
 		Version:  1,
 		DBPath:   filepath.Join(root, "whispcrawl.db"),
@@ -73,9 +82,7 @@ func TestSyncSupportedFixture(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	sourceDB := filepath.Join(root, "source", "transcriptions.db")
-	if err := testutil.WriteSupportedDB(sourceDB); err != nil {
-		t.Fatalf("WriteSupportedDB() = %v", err)
-	}
+	copyOpenWhisprFixture(t, "supported", sourceDB)
 	cfg := config.Config{
 		Version:  1,
 		DBPath:   filepath.Join(root, "whispcrawl.db"),
@@ -119,9 +126,7 @@ func TestSyncLeavesNoCopyOfTheSourceDatabase(t *testing.T) {
 		LogDir:   filepath.Join(root, "logs"),
 	}
 	supported := filepath.Join(root, "supported", "transcriptions.db")
-	if err := testutil.WriteSupportedDB(supported); err != nil {
-		t.Fatalf("WriteSupportedDB() = %v", err)
-	}
+	copyOpenWhisprFixture(t, "supported", supported)
 	db, err := sql.Open("sqlite", supported)
 	if err != nil {
 		t.Fatal(err)
@@ -133,9 +138,7 @@ insert into note_speaker_embeddings (embedding) values (x'0102030405');`); err !
 	db.Close()
 
 	unsupported := filepath.Join(root, "unsupported", "transcriptions.db")
-	if err := testutil.WriteUnsupportedDB(unsupported); err != nil {
-		t.Fatalf("WriteUnsupportedDB() = %v", err)
-	}
+	copyOpenWhisprFixture(t, "unsupported", unsupported)
 
 	for name, sourceDB := range map[string]string{"supported": supported, "unsupported": unsupported} {
 		_, _ = sync.Run(context.Background(), cfg, sync.Options{SourceDB: sourceDB, CrawlerVersion: "whispcrawl-test"})

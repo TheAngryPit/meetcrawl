@@ -52,20 +52,6 @@ func (s *Store) Close() error {
 	return s.inner.Close()
 }
 
-func (s *Store) Path() string {
-	if s == nil || s.inner == nil {
-		return ""
-	}
-	return s.inner.Path()
-}
-
-func (s *Store) DB() *sql.DB {
-	if s == nil || s.inner == nil {
-		return nil
-	}
-	return s.inner.DB()
-}
-
 func (s *Store) ReplaceArtifacts(ctx context.Context, artifacts []StoredArtifact, crawlerVersion string, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `delete from artifacts`); err != nil {

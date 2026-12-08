@@ -21,7 +21,6 @@ import (
 	tldvconfig "github.com/TheAngryPit/meetcrawl/internal/tldv/config"
 	wconfig "github.com/TheAngryPit/meetcrawl/internal/whisp/config"
 	ckconfig "github.com/openclaw/crawlkit/config"
-	"github.com/pelletier/go-toml/v2"
 )
 
 const (
@@ -788,8 +787,4 @@ func (c ConfigView) TldvConfig() tldvconfig.Config {
 }
 func (c ConfigView) PocketConfig() pocketconfig.Config {
 	return Config(c).PocketConfig()
-}
-
-func MarshalPreview(cfg Config) ([]byte, error) {
-	return toml.Marshal(cfg)
 }

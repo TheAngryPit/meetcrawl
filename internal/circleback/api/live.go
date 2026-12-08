@@ -107,11 +107,7 @@ func (c *LiveClient) listMeetings(ctx context.Context) ([]MeetingSummary, error)
 	return all, nil
 }
 
-// ParseNextCursor extracts the cursor query value from an RFC 8288 Link rel="next" header.
-func ParseNextCursor(linkHeader string) string {
-	return parseNextCursor(linkHeader)
-}
-
+// parseNextCursor extracts the cursor query value from an RFC 8288 Link rel="next" header.
 func parseNextCursor(linkHeader string) string {
 	linkHeader = strings.TrimSpace(linkHeader)
 	if linkHeader == "" {
@@ -188,18 +184,6 @@ func (c *LiveClient) getRaw(ctx context.Context, path string) ([]byte, error) {
 
 type AuthError struct {
 	Status int
-}
-
-func AsAuthError(err error, target **AuthError) bool {
-	if err == nil {
-		return false
-	}
-	auth, ok := err.(*AuthError)
-	if !ok {
-		return false
-	}
-	*target = auth
-	return true
 }
 
 func (e *AuthError) Error() string {

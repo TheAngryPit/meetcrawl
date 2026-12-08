@@ -80,8 +80,9 @@ func TestTokenStoreKeychainSuccessRemovesFile(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("token file still present after keychain save: %v", err)
 	}
-	if store.StorageInUse() != "keychain" {
-		t.Fatalf("StorageInUse = %q", store.StorageInUse())
+	loaded, err := store.Load()
+	if err != nil || loaded.AccessToken != "fresh" {
+		t.Fatalf("Load() after a keychain save = %v, %v, want the saved token", loaded, err)
 	}
 }
 

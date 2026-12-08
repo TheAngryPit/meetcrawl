@@ -3,7 +3,9 @@ package build_test
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +20,7 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	wconfig "github.com/TheAngryPit/meetcrawl/internal/whisp/config"
 	wsync "github.com/TheAngryPit/meetcrawl/internal/whisp/sync"
-	"github.com/TheAngryPit/meetcrawl/internal/whisp/testutil"
+	ckstore "github.com/openclaw/crawlkit/store"
 )
 
 func TestIndexDedupSearchAndRebuild(t *testing.T) {
@@ -28,9 +30,7 @@ func TestIndexDedupSearchAndRebuild(t *testing.T) {
 
 	whispDB := filepath.Join(root, "whispcrawl.db")
 	sourceDB := filepath.Join(root, "openwhispr", "transcriptions.db")
-	if err := testutil.WriteSupportedDB(sourceDB); err != nil {
-		t.Fatalf("WriteSupportedDB() = %v", err)
-	}
+	copyOpenWhisprFixture(t, repoRoot, sourceDB)
 	whispCfg := wconfig.Config{
 		Version:  1,
 		DBPath:   whispDB,
@@ -84,10 +84,15 @@ func TestIndexDedupSearchAndRebuild(t *testing.T) {
 		t.Fatalf("open index: %v", err)
 	}
 	defer store.Close()
+	raw, err := ckstore.OpenReadOnly(context.Background(), indexDB)
+	if err != nil {
+		t.Fatalf("open index read-only: %v", err)
+	}
+	defer raw.Close()
 
 	var bestFidelity string
 	var sourceCount int
-	err = store.DB().QueryRowContext(context.Background(), `
+	err = raw.DB().QueryRowContext(context.Background(), `
 select m.best_fidelity, count(cs.source_id)
 from meetings m
 join meeting_contents c on c.meeting_id = m.meeting_id
@@ -107,7 +112,7 @@ group by m.meeting_id
 	}
 
 	var adhocCount int
-	if err := store.DB().QueryRowContext(context.Background(), `
+	if err := raw.DB().QueryRowContext(context.Background(), `
 select count(*) from meetings where meeting_id like 'adhoc:%'
 `).Scan(&adhocCount); err != nil {
 		t.Fatalf("count adhoc: %v", err)
@@ -127,7 +132,7 @@ select count(*) from meetings where meeting_id like 'adhoc:%'
 		t.Fatalf("snippet = %q, want accented reunião match", hits[0].Snippet)
 	}
 
-	firstDump, err := store.OrderedRowDump(context.Background())
+	firstDump, err := orderedRowDump(context.Background(), raw.DB())
 	if err != nil {
 		t.Fatalf("dump: %v", err)
 	}
@@ -148,12 +153,12 @@ select count(*) from meetings where meeting_id like 'adhoc:%'
 	}); err != nil {
 		t.Fatalf("reindex: %v", err)
 	}
-	store2, err := archive.Open(context.Background(), indexDB)
+	raw2, err := ckstore.OpenReadOnly(context.Background(), indexDB)
 	if err != nil {
 		t.Fatalf("reopen index: %v", err)
 	}
-	defer store2.Close()
-	secondDump, err := store2.OrderedRowDump(context.Background())
+	defer raw2.Close()
+	secondDump, err := orderedRowDump(context.Background(), raw2.DB())
 	if err != nil {
 		t.Fatalf("second dump: %v", err)
 	}
@@ -161,6 +166,75 @@ select count(*) from meetings where meeting_id like 'adhoc:%'
 	if firstHash != secondHash {
 		t.Fatalf("rebuild hash mismatch:\nfirst=%s\nsecond=%s", firstHash, secondHash)
 	}
+}
+
+func copyOpenWhisprFixture(t *testing.T, repoRoot, dst string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(repoRoot, "testdata", "fixtures", "openwhispr", "supported", "transcriptions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func orderedRowDump(ctx context.Context, db *sql.DB) (string, error) {
+	var dump strings.Builder
+	for _, table := range []string{"meetings", "meeting_fidelities", "meeting_contents", "content_sources"} {
+		colRows, err := db.QueryContext(ctx, "pragma table_info("+table+")")
+		if err != nil {
+			return "", err
+		}
+		var cols []string
+		for colRows.Next() {
+			var cid, notnull, pk int
+			var name, ctype string
+			var dflt any
+			if err := colRows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+				colRows.Close()
+				return "", err
+			}
+			cols = append(cols, name)
+		}
+		if err := colRows.Close(); err != nil {
+			return "", err
+		}
+		order := strings.Join(cols, ",")
+		rows, err := db.QueryContext(ctx, "select "+order+" from "+table+" order by "+order)
+		if err != nil {
+			return "", err
+		}
+		for rows.Next() {
+			values := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range values {
+				ptrs[i] = &values[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				rows.Close()
+				return "", err
+			}
+			dump.WriteString(table + "|")
+			for i, v := range values {
+				if i > 0 {
+					dump.WriteString("\t")
+				}
+				dump.WriteString(fmt.Sprint(v))
+			}
+			dump.WriteString("\n")
+		}
+		if err := rows.Close(); err != nil {
+			return "", err
+		}
+		if err := rows.Err(); err != nil {
+			return "", err
+		}
+	}
+	return dump.String(), nil
 }
 
 func calendarMeetingID(t *testing.T, icalUID, start string) string {

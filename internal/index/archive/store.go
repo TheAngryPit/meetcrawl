@@ -89,13 +89,6 @@ func (s *Store) Path() string {
 	return s.inner.Path()
 }
 
-func (s *Store) DB() *sql.DB {
-	if s == nil || s.inner == nil {
-		return nil
-	}
-	return s.inner.DB()
-}
-
 func (s *Store) ReplaceIndex(ctx context.Context, meetings []MeetingRecord, contents []ContentRecord, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
 		// An older index gains its columns here, in the same transaction that
@@ -296,83 +289,4 @@ limit ?
 		hits = append(hits, hit)
 	}
 	return hits, rows.Err()
-}
-
-func (s *Store) OrderedRowDump(ctx context.Context) (string, error) {
-	tables := []string{
-		"meetings",
-		"meeting_fidelities",
-		"meeting_contents",
-		"content_sources",
-	}
-	var dump string
-	for _, table := range tables {
-		cols, err := tableColumns(ctx, s.inner.DB(), table)
-		if err != nil {
-			return "", err
-		}
-		order := stringsJoin(cols, ",")
-		query := fmt.Sprintf("select %s from %s order by %s", order, table, order)
-		rows, err := s.inner.DB().QueryContext(ctx, query)
-		if err != nil {
-			return "", err
-		}
-		for rows.Next() {
-			values := make([]any, len(cols))
-			ptrs := make([]any, len(cols))
-			for i := range values {
-				ptrs[i] = &values[i]
-			}
-			if err := rows.Scan(ptrs...); err != nil {
-				rows.Close()
-				return "", err
-			}
-			dump += table + "|"
-			for i, v := range values {
-				if i > 0 {
-					dump += "\t"
-				}
-				dump += fmt.Sprint(v)
-			}
-			dump += "\n"
-		}
-		if err := rows.Close(); err != nil {
-			return "", err
-		}
-		if err := rows.Err(); err != nil {
-			return "", err
-		}
-	}
-	return dump, nil
-}
-
-func tableColumns(ctx context.Context, db *sql.DB, table string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, fmt.Sprintf("pragma table_info(%s)", table))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var cols []string
-	for rows.Next() {
-		var cid int
-		var name, ctype string
-		var notnull, pk int
-		var dflt any
-		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
-			return nil, err
-		}
-		cols = append(cols, name)
-	}
-	return cols, rows.Err()
-}
-
-func stringsJoin(parts []string, sep string) string {
-	if len(parts) == 0 {
-		return ""
-	}
-	out := parts[0]
-	for i := 1; i < len(parts); i++ {
-		out += sep + parts[i]
-	}
-	return out
 }

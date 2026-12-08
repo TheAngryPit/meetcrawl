@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -24,7 +25,7 @@ func TestLiveClientAuthFailsClosed(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected auth error")
 	}
-	if !AsAuthError(err, &auth) {
+	if !errors.As(err, &auth) {
 		t.Fatalf("err = %T %v, want AuthError", err, err)
 	}
 }

@@ -11,9 +11,23 @@ import (
 
 	"github.com/TheAngryPit/meetcrawl/internal/meet/cli"
 	wconfig "github.com/TheAngryPit/meetcrawl/internal/whisp/config"
-	"github.com/TheAngryPit/meetcrawl/internal/whisp/testutil"
 	"github.com/zalando/go-keyring"
 )
+
+func installOpenWhisprFixture(t *testing.T, layout string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "fixtures", "openwhispr", layout, "transcriptions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := wconfig.DefaultOpenWhisprDB()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
 
 type syncAllResult struct {
 	OK     bool   `json:"ok"`
@@ -91,9 +105,7 @@ func TestSyncAllSkipsEverySourceThatIsNotSetUp(t *testing.T) {
 
 func TestSyncAllRunsOnlyConfiguredSources(t *testing.T) {
 	syncAllHome(t)
-	if err := testutil.WriteSupportedDB(wconfig.DefaultOpenWhisprDB()); err != nil {
-		t.Fatal(err)
-	}
+	installOpenWhisprFixture(t, "supported")
 	res, err := runSyncAll(t)
 	if err != nil {
 		t.Fatalf("sync --source all = %v", err)
@@ -114,9 +126,7 @@ func TestSyncAllRunsOnlyConfiguredSources(t *testing.T) {
 
 func TestSyncAllFailsWhenASourceThatIsSetUpFails(t *testing.T) {
 	syncAllHome(t)
-	if err := testutil.WriteUnsupportedDB(wconfig.DefaultOpenWhisprDB()); err != nil {
-		t.Fatal(err)
-	}
+	installOpenWhisprFixture(t, "unsupported")
 	res, err := runSyncAll(t)
 	if err == nil {
 		t.Fatal("sync --source all = nil, want an error when a configured source fails")

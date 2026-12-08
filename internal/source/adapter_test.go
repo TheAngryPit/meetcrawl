@@ -46,9 +46,12 @@ func TestSyntheticAdapterImplementsContract(t *testing.T) {
 		t.Fatalf("Validate() = %v", err)
 	}
 
-	var _ source.Adapter = syntheticAdapter{kind: source.KindOpenWhispr, outcome: outcome}
+	var adapter source.Adapter = syntheticAdapter{kind: source.KindOpenWhispr, outcome: outcome}
+	if adapter.Kind() != source.KindOpenWhispr {
+		t.Fatalf("Kind() = %q, want %q", adapter.Kind(), source.KindOpenWhispr)
+	}
 
-	got, err := syntheticAdapter{kind: source.KindOpenWhispr, outcome: outcome}.Sync(context.Background())
+	got, err := adapter.Sync(context.Background())
 	if err != nil {
 		t.Fatalf("Sync() err = %v", err)
 	}

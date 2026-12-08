@@ -61,17 +61,6 @@ values (?, ?, ?, ?, ?, ?, ?)
 	return err
 }
 
-func CountRows(ctx context.Context, path string) (int, error) {
-	store, err := ckstore.OpenReadOnly(ctx, path)
-	if err != nil {
-		return 0, err
-	}
-	defer store.Close()
-	var count int
-	err = store.DB().QueryRowContext(ctx, `select count(*) from read_log`).Scan(&count)
-	return count, err
-}
-
 func nullString(v string) any {
 	if v == "" {
 		return nil

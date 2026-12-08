@@ -14,7 +14,6 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/index/build"
 	"github.com/TheAngryPit/meetcrawl/internal/index/reads"
 	mconfig "github.com/TheAngryPit/meetcrawl/internal/meetcrawl/config"
-	"github.com/TheAngryPit/meetcrawl/internal/secret"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	warchive "github.com/TheAngryPit/meetcrawl/internal/whisp/archive"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -74,7 +73,7 @@ func TestBuiltinAdaptersImplementContract(t *testing.T) {
 	deps := registry.Deps{
 		Config:         mconfig.ConfigView(cfg),
 		CrawlerVersion: "test",
-		Secrets:        secret.MapProvider{},
+		Secrets:        registry.MapSecrets{},
 	}
 	for _, name := range []registry.Name{"openwhispr", "gmeet", "export-file", "grain", "granola", "fireflies", "fathom", "krisp", "circleback", "tldv", "pocket"} {
 		name := name

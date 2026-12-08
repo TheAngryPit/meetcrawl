@@ -1,27 +1,17 @@
-package testutil
+package schema_test
 
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
+	"testing"
 
 	"github.com/TheAngryPit/meetcrawl/internal/whisp/schema"
 	_ "modernc.org/sqlite"
 )
 
-func WriteSupportedDB(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	_ = os.Remove(path)
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(context.Background(), `
+const desktopFixtureSQL = `
 create table notes (
   id integer primary key autoincrement,
   content text not null default '',
@@ -40,24 +30,9 @@ insert into notes (
   ('Synthetic standup notes body.', 'Synthetic standup summary.', 'meeting',
    'Synthetic standup transcript for fixture ingest.', 'cal-synthetic-001', 'speaker-a, speaker-b'),
   ('Personal scratch pad.', '', 'personal', '', null, null);
-`); err != nil {
-		return err
-	}
-	return schema.ValidateNotesTable(context.Background(), db)
-}
+`
 
-// WriteIOSSupportedDB writes an OpenWhispr mobile-layout SQLite DB (schema.ts notes table).
-func WriteIOSSupportedDB(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	_ = os.Remove(path)
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(context.Background(), `
+const iosFixtureSQL = `
 create table notes (
   id integer primary key autoincrement,
   title text not null default 'Untitled',
@@ -99,24 +74,9 @@ insert into notes (
   ('Deleted ios meeting', 'Should not ingest.', '', 'meeting', 'Synthetic deleted row transcript.',
    null, null, 'client-note-deleted-001', 'remote-deleted-001', '2026-01-15T15:00:00Z'),
   ('Personal ios note', 'Non-meeting scratch.', '', 'personal', '', null, null, 'client-note-personal-001', null, null);
-`); err != nil {
-		return err
-	}
-	return schema.ValidateNotesTable(context.Background(), db)
-}
+`
 
-func WriteUnsupportedDB(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	_ = os.Remove(path)
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	// Legacy layout without transcript column (supported ingest must fail closed).
-	if _, err := db.ExecContext(context.Background(), `
+const unsupportedFixtureSQL = `
 create table notes (
   id integer primary key autoincrement,
   content text not null default '',
@@ -129,11 +89,37 @@ create table notes (
   deleted_at text
 );
 insert into notes (content, note_type) values ('Legacy meeting without transcript column.', 'meeting');
-`); err != nil {
-		return err
+`
+
+func writeFixtureDB(t *testing.T, path, ddl string, wantSupported bool) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if err := schema.ValidateNotesTable(context.Background(), db); err == nil {
-		return fmt.Errorf("unsupported fixture unexpectedly passed schema validation")
+	_ = os.Remove(path)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return nil
+	defer db.Close()
+	if _, err := db.ExecContext(context.Background(), ddl); err != nil {
+		t.Fatal(err)
+	}
+	err = schema.ValidateNotesTable(context.Background(), db)
+	if wantSupported && err != nil {
+		t.Fatalf("%s failed schema validation: %v", path, err)
+	}
+	if !wantSupported && err == nil {
+		t.Fatalf("%s unexpectedly passed schema validation", path)
+	}
+}
+
+func TestWriteRepoFixtures(t *testing.T) {
+	if os.Getenv("MEETCRAWL_WRITE_FIXTURES") != "1" {
+		t.Skip("set MEETCRAWL_WRITE_FIXTURES=1 to regenerate testdata fixtures")
+	}
+	root := filepath.Join("..", "..", "..", "testdata", "fixtures", "openwhispr")
+	writeFixtureDB(t, filepath.Join(root, "supported", "transcriptions.db"), desktopFixtureSQL, true)
+	writeFixtureDB(t, filepath.Join(root, "ios-supported", "transcriptions.db"), iosFixtureSQL, true)
+	writeFixtureDB(t, filepath.Join(root, "unsupported", "transcriptions.db"), unsupportedFixtureSQL, false)
 }

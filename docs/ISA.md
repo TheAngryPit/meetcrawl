@@ -37,7 +37,7 @@ Each criterion names the probe that would prove it false. `proof.sh N` means che
 | ISC-8 | One fixture meeting seen by two sources becomes one `meeting_id`; an unmatched note becomes `adhoc:`. | `proof.sh 2`. |
 | ISC-9 | No package imports `crawlkit/remote`, and the manifest is a valid `crawlkit.control.v1`. | `proof.sh 6`. |
 | ISC-10 | The repo tracks no secret and no real meeting data. | `scripts/hygiene.sh` and `gitleaks` over the full history. |
-| ISC-11 | Every shipped function is reachable from the binary. | `deadcode ./...` prints nothing. |
+| ISC-11 | Every shipped function is reachable from the binary. | `make deadcode` (`deadcode ./...` prints nothing). |
 
 ## Anti-criteria
 

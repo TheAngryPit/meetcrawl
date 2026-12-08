@@ -110,10 +110,6 @@ func ValidateTranscriptSummary(summary TranscriptSummary) error {
 	return nil
 }
 
-func CalendarIDFromDetail(d TranscriptDetail) string {
-	return strings.TrimSpace(d.CalendarID)
-}
-
 func MeetingStart(d TranscriptDetail) (time.Time, error) {
 	if s := strings.TrimSpace(d.DateString); s != "" {
 		for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {

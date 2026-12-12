@@ -12,6 +12,13 @@ if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+while [[ "$out" == */ && "$out" != / ]]; do
+  out="${out%/}"
+done
+if [[ -L "$out" ]]; then
+  echo "release output directory is a symbolic link: $out" >&2
+  exit 2
+fi
 mkdir -p -- "$out"
 out="$(cd -- "$out" && pwd)"
 shopt -s dotglob nullglob

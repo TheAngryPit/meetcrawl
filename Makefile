@@ -73,6 +73,7 @@ release-check:
 	code=0; bash scripts/release.sh 0.0.0-check "$$dir/used" >/dev/null 2>&1 || code=$$?; \
 	if [ "$$code" -ne 2 ] || [ ! -f "$$dir/used/.keep" ]; then echo "release must refuse a nonempty output directory"; exit 1; fi; \
 	bash scripts/release.sh 0.0.0-check "$$dir/dist" >/dev/null; \
+	python3 scripts/check_release.py "$$dir/dist" 0.0.0-check; \
 	cd "$$dir/dist" && shasum -a 256 -c checksums.txt
 
 check: tidy-check fmt hygiene vet staticcheck deadcode vulncheck secrets test test-race verify-drive-test release-check

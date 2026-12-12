@@ -21,15 +21,19 @@ echo "[privacy] binary $BIN $("$BIN" --version | tr '\n' ' ')"
 
 run() { env -i HOME="$HOME_DIR" PATH="$PATH" "$BIN" "$@"; }
 
-new_home() {
+init_home() {
   HOME_DIR="$SCRATCH/$1"
   mkdir -p "$HOME_DIR"
   mkfifo "$HOME_DIR/requests" "$HOME_DIR/responses"
   run init >/dev/null
-  run sync --source export-file --fixture "$FIXTURE" >/dev/null
   CFG="$(find "$HOME_DIR" -path '*meetcrawl/config.toml')"
   [[ -f "$CFG" ]] || fail "$1: no config.toml"
   cp "$CFG" "$SCRATCH/$1.default.toml"
+}
+
+new_home() {
+  init_home "$1"
+  run sync --source export-file --fixture "$FIXTURE" >/dev/null
 }
 
 configure() {
@@ -106,6 +110,17 @@ expect_index shareable shareable:4 some
 new_home restricted
 configure restricted "$(rule 'source = "export-file", class = "restricted"')"
 expect_index restricted restricted:4 none
+
+init_home offset
+configure offset "$(rule 'source = "grain", class = "restricted"')"
+grain="$SCRATCH/grain"
+cp -R "$REPO_ROOT/testdata/fixtures/grain/supported" "$grain"
+sed 's/T14:00:00Z/T14:01:00Z/' "$REPO_ROOT/testdata/fixtures/grain/supported/manifest.json" >"$grain/manifest.json"
+run sync --source openwhispr --source-db "$REPO_ROOT/testdata/fixtures/openwhispr/supported/transcriptions.db" >/dev/null
+run sync --source grain --fixture "$grain" >/dev/null
+expect_index offset restricted:1 none
+starts="$(sqlite3 "$(index_db)" 'select count(distinct window_start) from content_sources;')"
+[[ "$starts" == 2 ]] || fail "offset: expected two distinct recording starts"
 
 new_home title-regex
 configure title-regex "$(rule 'title_regex = "x", class = "restricted"')"

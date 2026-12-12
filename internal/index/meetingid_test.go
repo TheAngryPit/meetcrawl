@@ -72,6 +72,92 @@ func TestCalendarHintsKeepRecurringOccurrencesSeparate(t *testing.T) {
 	}
 }
 
+func TestOverlappingSourceCalendarHintsShareOccurrenceIndependentOfOrder(t *testing.T) {
+	t.Parallel()
+	first := time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC)
+	rows := []crawler.Row{
+		{SourceID: "recording-later", CalendarICal: "cal-synthetic-source-only", WindowStart: first.Add(time.Minute), WindowEnd: first.Add(35 * time.Minute)},
+		{SourceID: "recording-first", CalendarICal: "cal-synthetic-source-only", WindowStart: first, WindowEnd: first.Add(30 * time.Minute)},
+	}
+	assertOneSourceOccurrence := func(rows []crawler.Row) string {
+		t.Helper()
+		ids, err := index.AssignMeetingIDs(rows)
+		if err != nil {
+			t.Fatalf("AssignMeetingIDs() = %v", err)
+		}
+		if ids[0] != ids[1] {
+			t.Fatalf("overlapping recordings split into %q and %q", ids[0], ids[1])
+		}
+		return ids[0]
+	}
+	firstOrder := assertOneSourceOccurrence(rows)
+	reversed := []crawler.Row{rows[1], rows[0]}
+	if got := assertOneSourceOccurrence(reversed); got != firstOrder {
+		t.Errorf("source row order changed meeting ID from %q to %q", firstOrder, got)
+	}
+}
+
+func TestSourceCalendarHintsKeepNonoverlappingOccurrencesSeparate(t *testing.T) {
+	t.Parallel()
+	first := time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC)
+	rows := []crawler.Row{
+		{SourceID: "first", CalendarICal: "cal-synthetic-source-only", WindowStart: first, WindowEnd: first.Add(30 * time.Minute)},
+		{SourceID: "second", CalendarICal: "cal-synthetic-source-only", WindowStart: first.Add(time.Hour), WindowEnd: first.Add(90 * time.Minute)},
+	}
+	ids, err := index.AssignMeetingIDs(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids[0] == ids[1] {
+		t.Errorf("nonoverlapping occurrences share meeting ID %q", ids[0])
+	}
+}
+
+func TestSourceCalendarHintsUseFirstStartForTwoHourFallback(t *testing.T) {
+	t.Parallel()
+	first := time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC)
+	rows := []crawler.Row{
+		{SourceID: "first", CalendarICal: "cal-synthetic-source-only", WindowStart: first},
+		{SourceID: "boundary", CalendarICal: "cal-synthetic-source-only", WindowStart: first.Add(2 * time.Hour)},
+		{SourceID: "after", CalendarICal: "cal-synthetic-source-only", WindowStart: first.Add(2*time.Hour + time.Second)},
+	}
+	ids, err := index.AssignMeetingIDs(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids[0] != ids[1] {
+		t.Errorf("recording at the two-hour boundary got %q, want %q", ids[1], ids[0])
+	}
+	if ids[2] == ids[0] {
+		t.Errorf("recording after the two-hour boundary got shared ID %q", ids[2])
+	}
+}
+
+func TestMatchedOverlappingScheduledOccurrencesRemainSeparate(t *testing.T) {
+	t.Parallel()
+	first := time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC)
+	second := first.Add(time.Minute)
+	events := []calendar.Event{
+		{ID: "cal-event-first", ICalUID: "cal-synthetic-overlap", Start: first, End: first.Add(time.Hour)},
+		{ID: "cal-event-second", ICalUID: "cal-synthetic-overlap", Start: second, End: second.Add(time.Hour)},
+	}
+	rows := []crawler.Row{
+		{SourceID: "first", CalendarICal: "cal-synthetic-overlap", WindowStart: first},
+		{SourceID: "second", CalendarICal: "cal-synthetic-overlap", WindowStart: second},
+	}
+	enrich.ApplyRows(rows, events)
+	if !rows[0].WindowStart.Equal(first) || !rows[1].WindowStart.Equal(second) {
+		t.Fatalf("matched window starts = %s, %s; want scheduled starts %s, %s", rows[0].WindowStart, rows[1].WindowStart, first, second)
+	}
+	ids, err := index.AssignMeetingIDs(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids[0] == ids[1] {
+		t.Errorf("overlapping scheduled occurrences share meeting ID %q", ids[0])
+	}
+}
+
 func TestGeminiDocumentTabsShareNotesMeetingID(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)

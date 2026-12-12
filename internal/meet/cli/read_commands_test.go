@@ -36,6 +36,47 @@ func TestStatusOnFreshHomeDoesNotCreateIndex(t *testing.T) {
 	}
 }
 
+func TestSearchRequiresCompletedIndex(t *testing.T) {
+	readCommandHome(t)
+	var status archive.Status
+	runReadCommand(t, &status, "status")
+	wantReadError(t, "meetcrawl index", "search", "standup")
+	if _, err := os.Stat(status.DBPath); !os.IsNotExist(err) {
+		t.Fatalf("search created an index: %v", err)
+	}
+
+	store, err := archive.Open(t.Context(), status.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wantReadError(t, "meetcrawl index", "search", "standup")
+	runReadCommand(t, nil, "sync", "--source", "export-file", "--fixture", filepath.Join(moduleRoot(t), "testdata", "fixtures", "export-file", "supported"))
+	runReadCommand(t, nil, "index")
+	var result struct{ Hits []archive.SearchHit }
+	runReadCommand(t, &result, "search", "absentword")
+	if len(result.Hits) != 0 {
+		t.Errorf("unmatched query returned %d hits", len(result.Hits))
+	}
+}
+
+func wantReadError(t *testing.T, reason string, args ...string) {
+	t.Helper()
+	var out bytes.Buffer
+	app := cli.App{Stdout: &out, Stderr: io.Discard}
+	err := app.Run(t.Context(), append([]string{"--json"}, args...))
+	if err == nil || !strings.Contains(err.Error(), reason) {
+		t.Errorf("%v: want an error containing %q, got %v", args, reason, err)
+		return
+	}
+	var response cli.Envelope
+	if json.Unmarshal(out.Bytes(), &response) != nil || response.OK || response.Error != err.Error() {
+		t.Errorf("%v: want the same error in JSON, got %q", args, out.String())
+	}
+}
+
 func TestOwnerSearchParsesLimitEqualsAndLogsOnlyQueryHash(t *testing.T) {
 	readCommandHome(t)
 	var paths struct {

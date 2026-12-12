@@ -20,8 +20,8 @@ func (a Artifact) Validate() error {
 	if err := a.Fidelity.validate(); err != nil {
 		return err
 	}
-	if err := a.Privacy.validate(); err != nil {
-		return err
+	if !a.Privacy.Valid() {
+		return fmt.Errorf("source: unknown privacy_class %q", a.Privacy)
 	}
 	if a.NormalizedText == "" {
 		return fmt.Errorf("source: empty normalized text")

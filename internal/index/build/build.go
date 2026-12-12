@@ -41,6 +41,9 @@ type Result struct {
 }
 
 func Run(ctx context.Context, opts Options) (Result, error) {
+	if err := opts.Privacy.Validate(); err != nil {
+		return Result{}, err
+	}
 	var rows []crawler.Row
 	var skipped []string
 	for _, src := range opts.Sources {
@@ -69,19 +72,12 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		recorded[i] = recorderFacts{start: row.WindowStart, end: row.WindowEnd, participants: row.Participants}
 	}
 	enrich.ApplyRows(rows, events)
-	if err := opts.Privacy.Validate(); err != nil {
-		return Result{}, err
-	}
 	meetingIDs, err := index.AssignMeetingIDs(rows)
 	if err != nil {
 		return Result{}, err
 	}
 	for i := range rows {
-		class, err := opts.Privacy.ClassFor(rows[i])
-		if err != nil {
-			return Result{}, err
-		}
-		rows[i].Privacy = class
+		rows[i].Privacy = opts.Privacy.ClassFor(rows[i])
 	}
 	meetings, contents, err := assemble(rows, recorded, meetingIDs)
 	if err != nil {

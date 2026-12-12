@@ -83,10 +83,8 @@ func scanRow(rows *sql.Rows, kind source.Kind) (Row, error) {
 		return Row{}, err
 	}
 	row.Fidelity = f
-	switch source.PrivacyClass(privacy) {
-	case source.PrivacyPrivate, source.PrivacyRestricted, source.PrivacyShareable:
-		row.Privacy = source.PrivacyClass(privacy)
-	default:
+	row.Privacy = source.PrivacyClass(privacy)
+	if !row.Privacy.Valid() {
 		return Row{}, fmt.Errorf("index: unknown privacy_class %q", privacy)
 	}
 	row.WindowStart = parseTime(windowStart)

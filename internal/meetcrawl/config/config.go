@@ -288,10 +288,6 @@ func Defaults() (Config, string, error) {
 		Secrets: SecretsSection{
 			Provider: secret.ProviderKeychain,
 		},
-		Calendar: CalendarConfig{
-			OAuthClientPath: gmeetDefaults.OAuthClientPath,
-			TokenPath:       gmeetDefaults.TokenPath,
-		},
 	}
 	return cfg, paths.ConfigPath, nil
 }
@@ -444,21 +440,13 @@ func Load(configPath string) (Config, string, error) {
 		}
 		cfg.PocketcrawlDB = pocketDefaults.DBPath
 	}
+	cfg = fillSourceSections(cfg)
 	if cfg.Calendar.OAuthClientPath == "" {
-		gmeetDefaults, _, err := gconfig.Defaults()
-		if err != nil {
-			return Config{}, resolved, err
-		}
-		cfg.Calendar.OAuthClientPath = gmeetDefaults.OAuthClientPath
+		cfg.Calendar.OAuthClientPath = cfg.GMeet.OAuthClientPath
 	}
 	if cfg.Calendar.TokenPath == "" {
-		gmeetDefaults, _, err := gconfig.Defaults()
-		if err != nil {
-			return Config{}, resolved, err
-		}
-		cfg.Calendar.TokenPath = gmeetDefaults.TokenPath
+		cfg.Calendar.TokenPath = cfg.GMeet.TokenPath
 	}
-	cfg = fillSourceSections(cfg)
 	return cfg, resolved, nil
 }
 

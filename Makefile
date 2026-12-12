@@ -72,6 +72,11 @@ release-check:
 	mkdir "$$dir/used"; touch "$$dir/used/.keep"; \
 	code=0; bash scripts/release.sh 0.0.0-check "$$dir/used" >/dev/null 2>&1 || code=$$?; \
 	if [ "$$code" -ne 2 ] || [ ! -f "$$dir/used/.keep" ]; then echo "release must refuse a nonempty output directory"; exit 1; fi; \
+	mkdir "$$dir/empty"; ln -s "$$dir/empty" "$$dir/link"; \
+	for path in "$$dir/link" "$$dir/link/"; do \
+		code=0; bash scripts/release.sh 0.0.0-check "$$path" >/dev/null 2>&1 || code=$$?; \
+		if [ "$$code" -ne 2 ] || [ -n "$$(ls -A "$$dir/empty")" ]; then echo "release must refuse a symlink output directory"; exit 1; fi; \
+	done; \
 	bash scripts/release.sh 0.0.0-check "$$dir/dist" >/dev/null; \
 	python3 scripts/check_release.py "$$dir/dist" 0.0.0-check; \
 	(cd "$$dir/dist" && shasum -a 256 -c checksums.txt); \

@@ -14,6 +14,14 @@ for archive in archives:
     expected = {folder, f"{folder}/LICENSE", f"{folder}/README.md", binary}
     with tarfile.open(archive, "r:gz") as package:
         members = package.getmembers()
+    xattr_headers = sorted(
+        (member.name, key)
+        for member in members
+        for key in member.pax_headers
+        if ".xattr." in key.lower()
+    )
+    if xattr_headers:
+        raise SystemExit(f"{archive.name} has extended-attribute headers: {xattr_headers}")
     by_name = {member.name: member for member in members}
     if len(members) != len(expected) or by_name.keys() != expected:
         raise SystemExit(f"{archive.name} has unexpected contents: {sorted(by_name)}")

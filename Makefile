@@ -82,6 +82,7 @@ release-check: release-output-check
 	dir="$$(mktemp -d)"; \
 	trap 'rm -rf "$$dir"' EXIT; \
 	bash scripts/release.sh 0.0.0-check "$$dir" >/dev/null; \
-	cd "$$dir" && shasum -a 256 -c checksums.txt
+	(cd "$$dir" && shasum -a 256 -c checksums.txt); \
+	python3 scripts/check_release.py "$$dir"
 
 check: tidy-check fmt hygiene vet staticcheck deadcode vulncheck secrets test test-race verify-drive-test release-check

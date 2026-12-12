@@ -8,8 +8,8 @@ import (
 
 func preferredOccurrence(a, b *calendar.Event, point time.Time) bool {
 	if !point.IsZero() {
-		aOverlaps := windowOverlaps(a.Start, a.End, point)
-		bOverlaps := windowOverlaps(b.Start, b.End, point)
+		aOverlaps := a.Contains(point)
+		bOverlaps := b.Contains(point)
 		if aOverlaps != bOverlaps {
 			return aOverlaps
 		}

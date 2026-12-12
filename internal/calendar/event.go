@@ -12,3 +12,14 @@ type Event struct {
 	AttachmentFileIDs []string
 	HangoutLink       string
 }
+
+func (e *Event) Contains(point time.Time) bool {
+	if e.Start.IsZero() || point.IsZero() || point.Before(e.Start) {
+		return false
+	}
+	end := e.End
+	if end.IsZero() {
+		end = e.Start.Add(2 * time.Hour)
+	}
+	return !point.After(end)
+}

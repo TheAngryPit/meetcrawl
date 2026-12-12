@@ -20,6 +20,7 @@ type Row struct {
 	WindowEnd      time.Time
 	Language       string
 	CalendarICal   string
+	CalendarLinked bool
 	MeetLink       string
 	Participants   string
 }

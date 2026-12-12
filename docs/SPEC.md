@@ -150,7 +150,7 @@ Opens each source archive DB with `store.OpenReadOnly` and writes only `meetcraw
 
 | Field / table | Rule |
 |---|---|
-| `meeting_id` | `sha256(iCalUID + "|" + event start UTC)` for a matched event or a resolvable calendar hint. Each occurrence has a separate start. Without an event, use `adhoc:` + sha256(source + recording id + start minute). The recording id is the source id, except that OpenWhispr uses the note id without its field suffix and Gemini uses `<fileId>#notes` for both tabs. Source links retain the original artifact ids. |
+| `meeting_id` | `sha256(iCalUID + "|" + event start UTC)` for a matched event or a resolvable calendar hint. Scheduled starts distinguish occurrences even when events overlap. With source hints alone, overlapping recordings of one UID use the earliest start. The window ends at the latest reported end, or two hours after the first start when no end is known. Without an event, use `adhoc:` + sha256(source + recording id + start minute). The recording id is the source id, except that OpenWhispr uses the note id without its field suffix and Gemini uses `<fileId>#notes` for both tabs. Source links retain the original artifact ids. |
 | dedup | Many artifacts → one meeting. Identical normalized text (same `content_hash`) from two sources is stored once and lists both sources. |
 | `fidelity` | `transcript` > `notes` > `summary`; a meeting exposes the best available level plus the full list. |
 | `privacy_class` | `private` (default) · `restricted` (hidden from MCP unless allowlisted) · `shareable`. Set by config rules (`source`, `calendar_ical`; see section 10, item 6) and never inferred from content. |

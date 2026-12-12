@@ -3,7 +3,6 @@ package enrich
 import (
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/calendar"
 	"github.com/TheAngryPit/meetcrawl/internal/index/crawler"
@@ -30,7 +29,7 @@ func MatchEvent(row crawler.Row, events []calendar.Event) *calendar.Event {
 			continue
 		}
 		priority := matchPriority(ev, hint, fileID, link)
-		if priority == 0 && !windowOverlaps(ev.Start, ev.End, row.WindowStart) {
+		if priority == 0 && !ev.Contains(row.WindowStart) {
 			continue
 		}
 		if best == nil || priority > bestPriority ||
@@ -63,14 +62,4 @@ func matchPriority(ev *calendar.Event, hint, fileID, link string) int {
 func attachmentDriveFileID(row crawler.Row) string {
 	fileID, _, _ := strings.Cut(strings.TrimSpace(row.SourceID), "#")
 	return fileID
-}
-
-func windowOverlaps(start, end, point time.Time) bool {
-	if start.IsZero() || point.IsZero() {
-		return false
-	}
-	if end.IsZero() {
-		end = start.Add(2 * time.Hour)
-	}
-	return !point.Before(start) && !point.After(end)
 }

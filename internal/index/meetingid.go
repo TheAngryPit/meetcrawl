@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,17 +14,12 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
-type occurrenceKey struct {
-	uid   string
-	start time.Time
-}
-
 // AssignMeetingIDs maps each crawler row to a meeting_id (docs/SPEC.md section 6).
 func AssignMeetingIDs(rows []crawler.Row) (map[int]string, error) {
-	events := collectCalendarEvents(rows)
+	events, starts := collectCalendarEvents(rows)
 	ids := make(map[int]string, len(rows))
 	for i, row := range rows {
-		id, err := meetingIDForRow(row, events)
+		id, err := meetingIDForRow(row, starts[i], events)
 		if err != nil {
 			return nil, err
 		}
@@ -32,38 +28,40 @@ func AssignMeetingIDs(rows []crawler.Row) (map[int]string, error) {
 	return ids, nil
 }
 
-func collectCalendarEvents(rows []crawler.Row) []calendar.Event {
-	byOccurrence := map[occurrenceKey]calendar.Event{}
-	for _, row := range rows {
-		ical := strings.TrimSpace(row.CalendarICal)
-		if ical == "" || row.WindowStart.IsZero() {
-			continue
+func collectCalendarEvents(rows []crawler.Row) ([]calendar.Event, []time.Time) {
+	byUID := make(map[string][]int)
+	for i, row := range rows {
+		uid := strings.TrimSpace(row.CalendarICal)
+		if uid != "" && !row.WindowStart.IsZero() {
+			byUID[uid] = append(byUID[uid], i)
 		}
-		start := row.WindowStart.UTC()
-		key := occurrenceKey{uid: ical, start: start.Truncate(time.Second)}
-		ev, ok := byOccurrence[key]
-		if !ok {
-			ev = calendar.Event{ICalUID: ical, Start: start, End: row.WindowEnd}
-		}
-		if start.Before(ev.Start) {
-			ev.Start = start
-		}
-		if row.WindowEnd.After(ev.End) {
-			ev.End = row.WindowEnd
-		}
-		byOccurrence[key] = ev
 	}
-	out := make([]calendar.Event, 0, len(byOccurrence))
-	for _, ev := range byOccurrence {
-		out = append(out, ev)
+	starts := make([]time.Time, len(rows))
+	var events []calendar.Event
+	for uid, indices := range byUID {
+		slices.SortFunc(indices, func(i, j int) int {
+			return rows[i].WindowStart.Compare(rows[j].WindowStart)
+		})
+		var current *calendar.Event
+		for _, i := range indices {
+			row := rows[i]
+			start := row.WindowStart.UTC()
+			if current == nil || !current.Contains(start) || (row.CalendarLinked && !current.Start.Equal(start)) {
+				events = append(events, calendar.Event{ICalUID: uid, Start: start})
+				current = &events[len(events)-1]
+			}
+			if row.WindowEnd.After(current.End) {
+				current.End = row.WindowEnd
+			}
+			starts[i] = current.Start
+		}
 	}
-	return out
+	return events, starts
 }
 
-func meetingIDForRow(row crawler.Row, events []calendar.Event) (string, error) {
-	ical := strings.TrimSpace(row.CalendarICal)
-	if ical != "" && !row.WindowStart.IsZero() {
-		return calendarMeetingID(ical, row.WindowStart)
+func meetingIDForRow(row crawler.Row, start time.Time, events []calendar.Event) (string, error) {
+	if !start.IsZero() {
+		return calendarMeetingID(strings.TrimSpace(row.CalendarICal), start)
 	}
 	if ev := enrich.MatchEvent(crawler.Row{WindowStart: row.WindowStart}, events); ev != nil {
 		return calendarMeetingID(ev.ICalUID, ev.Start)

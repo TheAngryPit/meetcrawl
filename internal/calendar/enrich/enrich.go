@@ -20,6 +20,7 @@ func ApplyRows(rows []crawler.Row, events []calendar.Event) {
 			continue
 		}
 		rows[i].CalendarICal = ev.ICalUID
+		rows[i].CalendarLinked = true
 		rows[i].WindowStart = ev.Start
 		rows[i].WindowEnd = ev.End
 		if ev.AttendeeCount > 0 && strings.TrimSpace(rows[i].Participants) == "" {

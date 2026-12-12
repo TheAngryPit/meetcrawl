@@ -26,6 +26,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | `meetcrawl index` fails on an `[export_file] privacy_class` other than `private`. | `scripts/proof.sh` export_file privacy_class check | 2026-12-08: `restricted` there was ignored and the meetings stayed visible to MCP. |
 | One OpenWhispr note is one meeting, and its segment times count from the start of the recording. | `TestOpenWhisprFieldsOfOneNoteAreOneMeeting` and `TestFormatTranscript` | 2026-12-08: epoch-millisecond times printed as `[498922000:33:20]` and one note became two meetings. Fixtures held only the other form. |
 | The index rebuilds to the same rows and keeps separate occurrences of a recurring event. | `scripts/proof.sh` check 5, `TestRecurringEventSignalsSelectOccurrence`, `TestCalendarHintsKeepRecurringOccurrencesSeparate` | One window for an entire series absorbed unrelated recordings between dates. |
+| Overlapping recordings with a shared UID and no Calendar match form one meeting with the strictest class. Scheduled starts remain distinct. | `TestMatchedOverlappingScheduledOccurrencesRemainSeparate`, `probe_privacy.sh` offset check on the packaged binary | A one-minute difference between two recordings split the event and its privacy rules. |
 | Both tabs in a Gemini document map to one meeting, including plain-text exports. | `TestSyncGeminiExportFormats`, `TestGeminiDocumentTabsShareNotesMeetingID` | Markdown export errors prevented the plain-text fallback. Without Calendar the two tabs became two meetings. |
 | Calendar inherits Meet paths unless overridden and accepts a keychain-only login. | `TestCalendarInheritsGMeetPathsUnlessOverridden`, `TestListEventsWithOnlyKeychain` | Duplicate defaults and a file check skipped configured logins. |
 | Unknown source schemas fail closed. | `scripts/proof.sh` check 7 | none recorded |
@@ -36,6 +37,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | CI runs `make check` and `scripts/proof.sh` on every pull request and on `main`. | `.github/workflows/check.yml` | none recorded |
 | The proof and source probes ignore the caller's `MEETCRAWL_CONFIG`. | `meetcrawl-verify` drives for headless proof and source promises | Both probes tried to initialize the caller's config despite setting a temporary home. |
 | Packaging refuses a nonempty output directory. | `make release-check` | The release script tried to remove the directory before building. |
+| Each archive contains only the executable, README and license in its versioned folder. | `scripts/check_release.py` during `make release-check` | Mac builds included workstation owner names and extended attributes. |
 | A meeting without a transcript is skipped and counted, and a sync that finds none keeps the archive. | `internal/meet/cli/syncdetail_test.go`, `internal/*/api/missing_test.go`, `internal/granola/sync/sync_test.go` | 2026-12-08: one meeting without a transcript aborted the whole sync in eight adapters. |
 
 ## Prose only (gaps)

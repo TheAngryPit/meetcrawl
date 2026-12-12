@@ -29,7 +29,9 @@ meetcrawl index
 meetcrawl search "standup"
 ```
 
-`meetcrawl search` prints one line per hit, the meeting id then a snippet, and prints nothing when there is no hit. Both `--limit 5` and `--limit=5` return up to five hits. Before the first index, `meetcrawl status` reports zero counts without creating a database.
+Before the first successful `meetcrawl index`, `meetcrawl status` reports zero counts. A search exits with an error explaining how to build the index. This also applies if an older version created an empty database. Neither command creates the index.
+
+After indexing, `meetcrawl search` prints one line per hit with the meeting id and a snippet. A search with no hits succeeds and prints nothing. The default limit is 50. Both `--limit 5` and `--limit=5` return up to five hits. A missing or invalid limit stops the search. Use a positive integer.
 
 Paths follow the platform:
 

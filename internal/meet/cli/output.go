@@ -22,8 +22,11 @@ func writeEnvelope(w io.Writer, value any) error {
 	return writeJSON(w, Envelope{OK: true, Result: value})
 }
 
-func writeErrorJSON(w io.Writer, err error) error {
-	return writeJSON(w, Envelope{OK: false, Error: err.Error()})
+func reportError(w io.Writer, flags GlobalFlags, err error) error {
+	if flags.JSON {
+		_ = writeJSON(w, Envelope{OK: false, Error: err.Error()})
+	}
+	return err
 }
 
 func printKV(w io.Writer, key string, value any) {

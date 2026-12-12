@@ -33,7 +33,7 @@ Commands:
              per-source archive overrides: --openwhispr-db / --whispcrawl-db, --gmeet-db /
              --gmeetcrawl-db, --export-file-db / --exportcrawl-db)
   status     Show index status
-  search     Full-text search indexed meeting content
+  search     Full-text search indexed meeting content (--limit N, default 50)
   metadata   Emit crawlkit.control.v1 manifest (--json)
   mcp        Read-only MCP server on stdio
   auth       Google OAuth for gmeet (optional --client, --manual)
@@ -225,10 +225,7 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 		return err
 	}
 	if err != nil {
-		if flags.JSON {
-			_ = writeErrorJSON(w, err)
-		}
-		return err
+		return reportError(w, flags, err)
 	}
 	if flags.JSON {
 		return writeEnvelope(w, payload)
@@ -367,10 +364,7 @@ func (a App) runIndex(ctx context.Context, w io.Writer, flags GlobalFlags, args 
 	}
 	if class := cfg.ExportFile.PrivacyClass; class != "" && class != string(source.PrivacyPrivate) {
 		err := fmt.Errorf("index: [export_file] privacy_class is not supported because the index takes classes from privacy rules; set it to %q and add a rule with source = %q and class = %q", source.PrivacyPrivate, source.KindExportFile, class)
-		if flags.JSON {
-			_ = writeErrorJSON(w, err)
-		}
-		return err
+		return reportError(w, flags, err)
 	}
 	result, err := build.Run(ctx, build.Options{
 		IndexDBPath: cfg.DBPath,
@@ -379,10 +373,7 @@ func (a App) runIndex(ctx context.Context, w io.Writer, flags GlobalFlags, args 
 		Sources:     toBuildSources(registry.IndexArchives(mconfig.ConfigView(cfg), parseArchiveOverrides(args))),
 	})
 	if err != nil {
-		if flags.JSON {
-			_ = writeErrorJSON(w, err)
-		}
-		return err
+		return reportError(w, flags, err)
 	}
 	if flags.JSON {
 		return writeEnvelope(w, result)
@@ -403,12 +394,12 @@ func (a App) runIndex(ctx context.Context, w io.Writer, flags GlobalFlags, args 
 func (a App) runStatus(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 	rt, err := mruntime.Open(ctx, flags.ConfigPath)
 	if err != nil {
-		return err
+		return reportError(w, flags, err)
 	}
 	defer rt.Close()
 	status, err := rt.Status(ctx)
 	if err != nil {
-		return err
+		return reportError(w, flags, err)
 	}
 	if flags.JSON {
 		return writeEnvelope(w, status)
@@ -421,18 +412,18 @@ func (a App) runStatus(ctx context.Context, w io.Writer, flags GlobalFlags) erro
 }
 
 func (a App) runSearch(ctx context.Context, w io.Writer, flags GlobalFlags, args []string) error {
-	query := strings.TrimSpace(strings.Join(nonFlagArgs(args), " "))
-	if query == "" {
-		return fmt.Errorf("usage: meetcrawl search <query> [--limit <n>]")
+	query, limit, err := parseSearchArgs(args)
+	if err != nil {
+		return reportError(w, flags, err)
 	}
 	rt, err := mruntime.Open(ctx, flags.ConfigPath)
 	if err != nil {
-		return err
+		return reportError(w, flags, err)
 	}
 	defer rt.Close()
-	hits, err := rt.Search(ctx, query, parseLimit(args, 50))
+	hits, err := rt.Search(ctx, query, limit)
 	if err != nil {
-		return err
+		return reportError(w, flags, err)
 	}
 	if flags.JSON {
 		return writeEnvelope(w, map[string]any{"query": query, "hits": hits})
@@ -443,28 +434,33 @@ func (a App) runSearch(ctx context.Context, w io.Writer, flags GlobalFlags, args
 	return nil
 }
 
-func nonFlagArgs(args []string) []string {
-	out := make([]string, 0, len(args))
+func parseSearchArgs(args []string) (string, int, error) {
+	terms := make([]string, 0, len(args))
+	var limit int
 	for i := 0; i < len(args); i++ {
-		if strings.HasPrefix(args[i], "--limit=") {
+		name, value, joined := strings.Cut(args[i], "=")
+		if name != "--limit" {
+			terms = append(terms, args[i])
 			continue
 		}
-		if args[i] == "--limit" || args[i] == "--openwhispr-db" || args[i] == "--whispcrawl-db" ||
-			args[i] == "--gmeet-db" || args[i] == "--gmeetcrawl-db" ||
-			args[i] == "--export-file-db" || args[i] == "--exportcrawl-db" {
+		if !joined && i+1 < len(args) {
 			i++
-			continue
+			value = args[i]
 		}
-		out = append(out, args[i])
-	}
-	return out
-}
-
-func parseLimit(args []string, fallback int) int {
-	if limit, ok := flagValue(args, "--limit"); ok {
-		if n, err := strconv.Atoi(limit); err == nil && n > 0 {
-			return n
+		n, err := strconv.Atoi(value)
+		if err != nil || n <= 0 {
+			return "", 0, fmt.Errorf("--limit requires a positive integer")
+		}
+		if limit == 0 {
+			limit = n
 		}
 	}
-	return fallback
+	query := strings.TrimSpace(strings.Join(terms, " "))
+	if query == "" {
+		return "", 0, fmt.Errorf("usage: meetcrawl search <query> [--limit <n>]")
+	}
+	if limit == 0 {
+		limit = 50
+	}
+	return query, limit, nil
 }

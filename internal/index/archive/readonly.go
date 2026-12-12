@@ -135,6 +135,13 @@ func (s *ReadOnlyStore) Search(ctx context.Context, query string, limit int, all
 }
 
 func (s *ReadOnlyStore) SearchOwner(ctx context.Context, query string, limit int) ([]SearchHit, error) {
+	var indexed bool
+	if err := s.inner.DB().QueryRowContext(ctx, `select exists(select 1 from index_runs)`).Scan(&indexed); err != nil {
+		return nil, err
+	}
+	if !indexed {
+		return nil, fmt.Errorf("index database %s has no completed run (run meetcrawl index)", s.inner.Path())
+	}
 	return s.search(ctx, query, limit, "1 = 1", nil)
 }
 

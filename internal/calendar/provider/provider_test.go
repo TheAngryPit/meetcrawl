@@ -3,13 +3,57 @@ package provider_test
 import (
 	"bytes"
 	"context"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/TheAngryPit/meetcrawl/internal/calendar/provider"
+	"github.com/TheAngryPit/meetcrawl/internal/gmeet/oauth"
+	"github.com/zalando/go-keyring"
+	"golang.org/x/oauth2"
 )
+
+type syntheticCalendar struct{}
+
+func (syntheticCalendar) RoundTrip(req *http.Request) (*http.Response, error) {
+	const body = `{"items":[{"iCalUID":"synthetic-series","start":{"dateTime":"2026-02-01T10:00:00Z"}}]}`
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": {"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    req,
+	}, nil
+}
+
+func TestListEventsWithOnlyKeychain(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	var warn bytes.Buffer
+	opts := provider.Options{
+		OAuthClientPath: filepath.Join(dir, "client.json"),
+		TokenPath:       filepath.Join(dir, "token.json"),
+		Warn:            &warn,
+	}
+	client := `{"installed":{"client_id":"synthetic","redirect_uris":["http://127.0.0.1"]}}`
+	if err := os.WriteFile(opts.OAuthClientPath, []byte(client), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, &http.Client{Transport: syntheticCalendar{}})
+	if events, err := provider.ListEvents(ctx, opts); err != nil || len(events) != 0 || warn.Len() != 0 {
+		t.Fatalf("no login: events=%v err=%v warnings=%q", events, err, warn.String())
+	}
+	store := oauth.DefaultTokenStore(opts.TokenPath)
+	if where, err := store.Save(&oauth2.Token{AccessToken: "synthetic"}); err != nil || where != "keychain" {
+		t.Fatalf("save to mock keychain: %q, %v", where, err)
+	}
+	events, err := provider.ListEvents(ctx, opts)
+	if err != nil || len(events) != 1 || events[0].ICalUID != "synthetic-series" || warn.Len() != 0 {
+		t.Fatalf("keychain login: events=%v err=%v warnings=%q", events, err, warn.String())
+	}
+}
 
 func TestListEventsNoAuthDegrades(t *testing.T) {
 	t.Parallel()

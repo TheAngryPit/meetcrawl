@@ -421,16 +421,19 @@ func (a App) runStatus(ctx context.Context, w io.Writer, flags GlobalFlags) erro
 }
 
 func (a App) runSearch(ctx context.Context, w io.Writer, flags GlobalFlags, args []string) error {
-	query := strings.TrimSpace(strings.Join(nonFlagArgs(args), " "))
-	if query == "" {
-		return fmt.Errorf("usage: meetcrawl search <query> [--limit <n>]")
+	query, limit, err := parseSearchArgs(args)
+	if err != nil {
+		if flags.JSON {
+			_ = writeErrorJSON(w, err)
+		}
+		return err
 	}
 	rt, err := mruntime.Open(ctx, flags.ConfigPath)
 	if err != nil {
 		return err
 	}
 	defer rt.Close()
-	hits, err := rt.Store.Search(ctx, query, parseLimit(args, 50))
+	hits, err := rt.Store.Search(ctx, query, limit)
 	if err != nil {
 		return err
 	}
@@ -443,25 +446,28 @@ func (a App) runSearch(ctx context.Context, w io.Writer, flags GlobalFlags, args
 	return nil
 }
 
-func nonFlagArgs(args []string) []string {
-	out := make([]string, 0, len(args))
+func parseSearchArgs(args []string) (string, int, error) {
+	terms := make([]string, 0, len(args))
+	limit := 50
 	for i := 0; i < len(args); i++ {
-		if args[i] == "--limit" || args[i] == "--openwhispr-db" || args[i] == "--whispcrawl-db" ||
-			args[i] == "--gmeet-db" || args[i] == "--gmeetcrawl-db" ||
-			args[i] == "--export-file-db" || args[i] == "--exportcrawl-db" {
-			i++
+		name, value, inline := strings.Cut(args[i], "=")
+		if name != "--limit" {
+			terms = append(terms, args[i])
 			continue
 		}
-		out = append(out, args[i])
-	}
-	return out
-}
-
-func parseLimit(args []string, fallback int) int {
-	if limit, ok := flagValue(args, "--limit"); ok {
-		if n, err := strconv.Atoi(limit); err == nil && n > 0 {
-			return n
+		if !inline && i+1 < len(args) {
+			i++
+			value = args[i]
 		}
+		n, err := strconv.Atoi(value)
+		if err != nil || n <= 0 {
+			return "", 0, fmt.Errorf("--limit requires a positive integer")
+		}
+		limit = n
 	}
-	return fallback
+	query := strings.TrimSpace(strings.Join(terms, " "))
+	if query == "" {
+		return "", 0, fmt.Errorf("usage: meetcrawl search <query> [--limit <n>]")
+	}
+	return query, limit, nil
 }

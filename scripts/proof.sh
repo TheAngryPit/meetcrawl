@@ -11,7 +11,7 @@ export GOMODCACHE="${BUILD_HOME}/go/pkg/mod"
 export GOPATH="${BUILD_HOME}/go"
 
 # crawlkit resolves config/data dirs per OS (XDG on Linux, Application Support on macOS).
-unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
+unset MEETCRAWL_CONFIG XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
 case "$(uname -s)" in
   Darwin) CONFIG_ROOT_REL="Library/Application Support"; DATA_ROOT_REL="Library/Application Support" ;;
   *) CONFIG_ROOT_REL=".config"; DATA_ROOT_REL=".local/share" ;;
@@ -348,7 +348,7 @@ run_unsupported_schema() {
   log "check 7: unsupported_schema fail-closed"
   local iso_home whisp_db gmeet_db export_db
 
-  iso_home="$(mktemp -d)"
+  iso_home="$(mktemp -d "${PROOF_HOME}/whisp.XXXXXX")"
   HOME="${iso_home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/whisp-unsupported-init.log" 2>&1
   whisp_db="$(data_root "${iso_home}")/whispcrawl/whispcrawl.db"
   local whisp_code=0 whisp_out
@@ -361,7 +361,7 @@ run_unsupported_schema() {
   printf '%s' "${whisp_out}" | grep -q unsupported_schema || fail "openwhispr missing unsupported_schema"
   [[ ! -f "${whisp_db}" ]] || fail "openwhispr wrote archive on unsupported schema"
 
-  iso_home="$(mktemp -d)"
+  iso_home="$(mktemp -d "${PROOF_HOME}/gmeet.XXXXXX")"
   HOME="${iso_home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/gmeet-unsupported-init.log" 2>&1
   gmeet_db="$(data_root "${iso_home}")/gmeetcrawl/gmeetcrawl.db"
   local gmeet_code=0 gmeet_out
@@ -374,7 +374,7 @@ run_unsupported_schema() {
   printf '%s' "${gmeet_out}" | grep -q unsupported_schema || fail "gmeet missing unsupported_schema"
   [[ ! -f "${gmeet_db}" ]] || fail "gmeet wrote archive on unsupported schema"
 
-  iso_home="$(mktemp -d)"
+  iso_home="$(mktemp -d "${PROOF_HOME}/export.XXXXXX")"
   HOME="${iso_home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/export-unsupported-init.log" 2>&1
   export_db="$(data_root "${iso_home}")/exportcrawl/exportcrawl.db"
   local export_code=0 export_out
@@ -410,7 +410,7 @@ run_rule_refused() {
 run_shareable_class() {
   log "a shareable privacy rule yields shareable meetings"
   local home cfg classes
-  home="$(mktemp -d)"
+  home="$(mktemp -d "${PROOF_HOME}/shareable.XXXXXX")"
   HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/shareable.log" 2>&1
   HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/shareable.log" 2>&1
   cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
@@ -419,13 +419,12 @@ run_shareable_class() {
   HOME="${home}" "${BINDIR}/meetcrawl" index >>"${PROOF_DIR}/shareable.log" 2>&1
   classes="$(sqlite3 "$(data_root "${home}")/meetcrawl/meetcrawl.db" "select group_concat(distinct privacy_class) from meetings;")"
   [[ "${classes}" == "shareable" ]] || fail "shareable rule gave privacy_class=${classes}"
-  rm -rf "${home}"
 }
 
 run_export_privacy_class_refused() {
   log "export_file privacy_class is refused"
   local home cfg out code=0
-  home="$(mktemp -d)"
+  home="$(mktemp -d "${PROOF_HOME}/export-class.XXXXXX")"
   HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/export-class.log" 2>&1
   HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/export-class.log" 2>&1
   cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
@@ -440,7 +439,6 @@ run_export_privacy_class_refused() {
   [[ "${code}" -ne 0 ]] || fail "index accepted export_file privacy_class=restricted"
   printf '%s' "${out}" | grep -q "privacy_class is not supported" || fail "export_file refusal missing its reason"
   [[ ! -f "$(data_root "${home}")/meetcrawl/meetcrawl.db" ]] || fail "index wrote a database despite export_file privacy_class"
-  rm -rf "${home}"
 }
 
 write_summary() {

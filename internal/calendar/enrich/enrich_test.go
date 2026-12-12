@@ -144,3 +144,57 @@ func TestNoEnrichmentWithoutEvents(t *testing.T) {
 		t.Fatal("expected no match without calendar events")
 	}
 }
+
+func TestRecurringEventSignalsSelectOccurrence(t *testing.T) {
+	t.Parallel()
+	first := syntheticEvents[0]
+	second := first
+	second.ID = "cal-event-002"
+	second.Start = first.Start.AddDate(0, 0, 7)
+	second.End = first.End.AddDate(0, 0, 7)
+
+	cases := []struct {
+		name string
+		row  crawler.Row
+	}{
+		{
+			name: "shared UID",
+			row: crawler.Row{
+				CalendarICal: first.ICalUID,
+				WindowStart:  second.Start.Add(5 * time.Minute),
+			},
+		},
+		{
+			name: "shared attachment",
+			row: crawler.Row{
+				Source:      source.KindGMeetGemini,
+				SourceID:    first.AttachmentFileIDs[0] + "#notes",
+				WindowStart: second.End.Add(5 * time.Minute),
+			},
+		},
+		{
+			name: "shared Meet link",
+			row: crawler.Row{
+				MeetLink:    first.HangoutLink,
+				WindowStart: second.Start.Add(5 * time.Minute),
+			},
+		},
+		{
+			name: "exact instance ID",
+			row: crawler.Row{
+				CalendarICal: second.ID,
+				WindowStart:  first.Start.Add(5 * time.Minute),
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, events := range [][]calendar.Event{{first, second}, {second, first}} {
+				ev := enrich.MatchEvent(tc.row, events)
+				if ev == nil || ev.ID != second.ID {
+					t.Errorf("MatchEvent(order %q, %q) = %#v, want instance %q", events[0].ID, events[1].ID, ev, second.ID)
+				}
+			}
+		})
+	}
+}

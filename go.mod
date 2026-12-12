@@ -2,7 +2,7 @@ module github.com/TheAngryPit/meetcrawl
 
 go 1.27.1
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.0

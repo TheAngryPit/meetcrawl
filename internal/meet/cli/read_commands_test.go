@@ -103,8 +103,14 @@ func TestOwnerSearchParsesLimitEqualsAndLogsOnlyQueryHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, args := range [][]string{
+		{"--limit"}, {"--limit="}, {"--limit", "-3"}, {"--limit", "0"},
+		{"--limit=abc"}, {"--limit=9999999999999999999999999"},
+	} {
+		wantReadError(t, "--limit", append([]string{"search", "standup"}, args...)...)
+	}
 	var meetingID string
-	for _, args := range [][]string{{"search", "standup", "--limit", "1"}, {"search", "standup", "--limit=1"}} {
+	for _, args := range [][]string{{"search", "standup", "--limit", "1"}, {"search", "--limit=1", "standup"}} {
 		var result struct {
 			Query string              `json:"query"`
 			Hits  []archive.SearchHit `json:"hits"`

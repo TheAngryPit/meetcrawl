@@ -12,9 +12,18 @@ if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-rm -rf "$out"
-mkdir -p "$out"
-out="$(cd "$out" && pwd)"
+
+if [[ -L "$out" ]]; then
+  echo "output directory must not be a symlink: $out" >&2
+  exit 2
+fi
+mkdir -p -- "$out"
+out="$(cd -- "$out" && pwd -P)"
+first_entry="$(find "$out" -mindepth 1 -maxdepth 1 -print -quit)"
+if [[ -n "$first_entry" ]]; then
+  echo "output directory is not empty: $out" >&2
+  exit 2
+fi
 
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT

@@ -4,15 +4,18 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	gconfig "github.com/TheAngryPit/meetcrawl/internal/gmeet/config"
 	"github.com/TheAngryPit/meetcrawl/internal/gmeet/sync"
+	"github.com/TheAngryPit/meetcrawl/internal/index/archive"
 	"github.com/TheAngryPit/meetcrawl/internal/index/build"
 	"github.com/TheAngryPit/meetcrawl/internal/index/privacy"
 	"github.com/TheAngryPit/meetcrawl/internal/index/reads"
@@ -119,19 +122,143 @@ func TestStdioMCPRefusedCallsAreLogged(t *testing.T) {
 	calls := []sdkmcp.CallToolParams{
 		{Name: "search_meetings", Arguments: map[string]any{"query": "   "}},
 		{Name: "get_meeting", Arguments: map[string]any{"meeting_id": restrictedID}},
+		{Name: "get_meeting", Arguments: map[string]any{"meeting_id": "missing"}},
+		{Name: "search_meetings", Arguments: map[string]any{}},
+		{Name: "search_meetings", Arguments: map[string]any{"query": 42}},
+		{Name: "get_meeting", Arguments: map[string]any{}},
+		{Name: "list_meetings", Arguments: map[string]any{"limit": "invalid"}},
 	}
 	for _, call := range calls {
+		beforeCall := countReadLog(t, readsPath)
 		res, err := session.CallTool(ctx, &call)
 		if err != nil {
 			t.Fatalf("%s: %v", call.Name, err)
 		}
+		text := textFromResult(t, res)
 		if !res.IsError {
-			t.Fatalf("%s: want a tool error, got %s", call.Name, textFromResult(t, res))
+			t.Errorf("%s: want a tool error, got %q", call.Name, text)
+		}
+		if !strings.HasPrefix(text, UntrustedPrefix+"\n") {
+			t.Errorf("%s: unprefixed tool error %q", call.Name, text)
+		}
+		if added := countReadLog(t, readsPath) - beforeCall; added != 1 {
+			t.Errorf("%s: added %d read_log rows, want 1", call.Name, added)
 		}
 	}
 
 	if added := countReadLog(t, readsPath) - before; added != len(calls) {
 		t.Fatalf("read_log rows added = %d, want %d (one per call, refused ones included)", added, len(calls))
+	}
+}
+
+func TestStdioMCPMeetingResponseSize(t *testing.T) {
+	if testing.Short() {
+		t.Skip("stdio MCP subprocess test")
+	}
+	ctx := context.Background()
+	root := t.TempDir()
+	cfgPath := filepath.Join(root, "config.toml")
+	cfg := mconfig.Config{
+		Version:     1,
+		DBPath:      filepath.Join(root, "meetcrawl.db"),
+		ReadsDBPath: filepath.Join(root, "reads.db"),
+	}
+	if err := mconfig.Save(cfgPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	index, err := archive.Open(ctx, cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = index.Close() })
+
+	const finalMarker = "Synthetic end marker"
+	var meetings []archive.MeetingRecord
+	var contents []archive.ContentRecord
+	cases := []struct {
+		id   string
+		body string
+	}{
+		{"small", "Synthetic small reunião"},
+		{"medium", strings.Repeat("Synthetic payload text ", 6900) + finalMarker},
+		{"large", strings.Repeat("Synthetic reunião 中 <\n", 25000) + finalMarker},
+	}
+	for _, tc := range cases {
+		meetings = append(meetings, archive.MeetingRecord{
+			MeetingID: tc.id, BestFidelity: source.FidelityTranscript, Privacy: source.PrivacyPrivate,
+		})
+		sum := sha256.Sum256([]byte(tc.body))
+		contents = append(contents, archive.ContentRecord{
+			MeetingID: tc.id, ContentHash: hex.EncodeToString(sum[:]),
+			NormalizedText: tc.body, Fidelity: source.FidelityTranscript,
+		})
+	}
+	if err := index.ReplaceIndex(ctx, meetings, contents, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "meetcrawl-test-client", Version: "test"}, nil)
+	session, err := client.Connect(ctx, &sdkmcp.CommandTransport{Command: mcpServerCommand(t, cfgPath)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+
+	for i, tc := range cases {
+		res, err := session.CallTool(ctx, &sdkmcp.CallToolParams{
+			Name: "get_meeting", Arguments: map[string]any{"meeting_id": tc.id},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := textFromResult(t, res)
+		if res.IsError || !strings.HasPrefix(body, UntrustedPrefix+"\n") {
+			t.Fatalf("%s: want successful prefixed result", tc.id)
+		}
+		wire, err := json.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(wire) > 256*1024 {
+			t.Errorf("%s: encoded result has %d bytes, cap is 256 KiB", tc.id, len(wire))
+		}
+		if !utf8.ValidString(body) || strings.ContainsRune(body, utf8.RuneError) {
+			t.Errorf("%s: response split a UTF-8 character", tc.id)
+		}
+		switch tc.id {
+		case "small":
+			if res.StructuredContent == nil || !strings.Contains(string(wire), tc.body) {
+				t.Error("small response lost structured content")
+			}
+		case "medium":
+			if res.StructuredContent != nil || !strings.Contains(body, tc.body) {
+				t.Error("medium response must keep the full text in one representation")
+			}
+		case "large":
+			if len(wire) < 255*1024 || !strings.Contains(body, "[truncated: response size cap]") ||
+				!strings.Contains(body, "Synthetic reunião") || strings.Contains(string(wire), finalMarker) {
+				t.Error("large response must fill the available space with a labeled preview")
+			}
+		}
+
+		logStore, err := ckstore.OpenReadOnly(ctx, cfg.ReadsDBPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		err = logStore.DB().QueryRowContext(ctx, `
+select count(*) from read_log
+where surface = 'mcp' and client_name = 'untrusted:meetcrawl-test-client'
+and tool = 'get_meeting' and meeting_id = ? and artifact_id = ?
+and length(query_hash) = 64 and query_hash not glob '*[^0-9a-f]*'
+`, tc.id, contents[i].ContentHash).Scan(&count)
+		_ = logStore.Close()
+		if err != nil || count != 1 {
+			t.Errorf("%s: matching audit rows=%d, error=%v", tc.id, count, err)
+		}
+	}
+	if got := countReadLog(t, cfg.ReadsDBPath); got != len(cases) {
+		t.Errorf("logged %d calls, want %d", got, len(cases))
 	}
 }
 

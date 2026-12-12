@@ -115,7 +115,8 @@ type recorderFacts struct {
 
 func assemble(rows []crawler.Row, recorded []recorderFacts, meetingIDs map[int]string) ([]archive.MeetingRecord, []archive.ContentRecord, error) {
 	byMeeting := map[string][]int{}
-	for i, id := range meetingIDs {
+	for i := range rows {
+		id := meetingIDs[i]
 		byMeeting[id] = append(byMeeting[id], i)
 	}
 	meetingKeys := sortedKeys(byMeeting)
@@ -156,6 +157,13 @@ func assemble(rows []crawler.Row, recorded []recorderFacts, meetingIDs map[int]s
 		}
 		for _, hash := range sortedKeys(contentGroups) {
 			group := contentGroups[hash]
+			sort.Slice(group, func(i, j int) bool {
+				a, b := rows[group[i]], rows[group[j]]
+				if a.Source.String() != b.Source.String() {
+					return a.Source.String() < b.Source.String()
+				}
+				return a.SourceID < b.SourceID
+			})
 			first := rows[group[0]]
 			content := archive.ContentRecord{
 				MeetingID:      meetingID,
@@ -164,13 +172,6 @@ func assemble(rows []crawler.Row, recorded []recorderFacts, meetingIDs map[int]s
 				Fidelity:       bestContentFidelity(group, rows),
 				Language:       first.Language,
 			}
-			sort.Slice(group, func(i, j int) bool {
-				a, b := rows[group[i]], rows[group[j]]
-				if a.Source.String() != b.Source.String() {
-					return a.Source.String() < b.Source.String()
-				}
-				return a.SourceID < b.SourceID
-			})
 			for _, idx := range group {
 				row := rows[idx]
 				content.Sources = append(content.Sources, archive.SourceLink{

@@ -7,14 +7,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TheAngryPit/meetcrawl/internal/calendar"
+	"github.com/TheAngryPit/meetcrawl/internal/calendar/enrich"
 	"github.com/TheAngryPit/meetcrawl/internal/index/crawler"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
-type calendarEvent struct {
-	ICalUID string
-	Start   time.Time
-	End     time.Time
+type occurrenceKey struct {
+	uid   string
+	start time.Time
 }
 
 // AssignMeetingIDs maps each crawler row to a meeting_id (docs/SPEC.md section 6).
@@ -31,57 +32,50 @@ func AssignMeetingIDs(rows []crawler.Row) (map[int]string, error) {
 	return ids, nil
 }
 
-func collectCalendarEvents(rows []crawler.Row) []calendarEvent {
-	byUID := map[string]calendarEvent{}
+func collectCalendarEvents(rows []crawler.Row) []calendar.Event {
+	byOccurrence := map[occurrenceKey]calendar.Event{}
 	for _, row := range rows {
 		ical := strings.TrimSpace(row.CalendarICal)
 		if ical == "" || row.WindowStart.IsZero() {
 			continue
 		}
-		ev, ok := byUID[ical]
+		start := row.WindowStart.UTC()
+		key := occurrenceKey{uid: ical, start: start.Truncate(time.Second)}
+		ev, ok := byOccurrence[key]
 		if !ok {
-			ev = calendarEvent{ICalUID: ical, Start: row.WindowStart, End: row.WindowEnd}
-			byUID[ical] = ev
-			continue
+			ev = calendar.Event{ICalUID: ical, Start: start, End: row.WindowEnd}
 		}
-		if row.WindowStart.Before(ev.Start) {
-			ev.Start = row.WindowStart
+		if start.Before(ev.Start) {
+			ev.Start = start
 		}
-		if !row.WindowEnd.IsZero() && (ev.End.IsZero() || row.WindowEnd.After(ev.End)) {
+		if row.WindowEnd.After(ev.End) {
 			ev.End = row.WindowEnd
 		}
-		byUID[ical] = ev
+		byOccurrence[key] = ev
 	}
-	out := make([]calendarEvent, 0, len(byUID))
-	for _, ev := range byUID {
+	out := make([]calendar.Event, 0, len(byOccurrence))
+	for _, ev := range byOccurrence {
 		out = append(out, ev)
 	}
 	return out
 }
 
-func meetingIDForRow(row crawler.Row, events []calendarEvent) (string, error) {
+func meetingIDForRow(row crawler.Row, events []calendar.Event) (string, error) {
 	ical := strings.TrimSpace(row.CalendarICal)
 	if ical != "" && !row.WindowStart.IsZero() {
-		for _, ev := range events {
-			if ev.ICalUID == ical {
-				return calendarMeetingID(ev)
-			}
-		}
+		return calendarMeetingID(ical, row.WindowStart)
 	}
-	for _, ev := range events {
-		if windowOverlaps(ev, row) {
-			return calendarMeetingID(ev)
-		}
+	if ev := enrich.MatchEvent(crawler.Row{WindowStart: row.WindowStart}, events); ev != nil {
+		return calendarMeetingID(ev.ICalUID, ev.Start)
 	}
 	return adhocMeetingID(row)
 }
 
-func calendarMeetingID(ev calendarEvent) (string, error) {
-	if ev.ICalUID == "" || ev.Start.IsZero() {
+func calendarMeetingID(ical string, start time.Time) (string, error) {
+	if ical == "" || start.IsZero() {
 		return "", fmt.Errorf("index: calendar event missing iCalUID or start")
 	}
-	start := ev.Start.UTC().Format(time.RFC3339)
-	payload := ev.ICalUID + "|" + start
+	payload := ical + "|" + start.UTC().Format(time.RFC3339)
 	sum := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(sum[:]), nil
 }
@@ -97,30 +91,17 @@ func adhocMeetingID(row crawler.Row) (string, error) {
 	return "adhoc:" + hex.EncodeToString(sum[:]), nil
 }
 
-// recordingID drops the per-field suffix OpenWhispr artifacts carry, so the
-// transcript, notes and summary of one note are one meeting.
 func recordingID(row crawler.Row) string {
-	if row.Source != source.KindOpenWhispr {
-		return row.SourceID
+	switch row.Source {
+	case source.KindOpenWhispr:
+		id, _, _ := strings.Cut(row.SourceID, ":")
+		return id
+	case source.KindGMeetGemini:
+		if id, ok := strings.CutSuffix(row.SourceID, "#transcript"); ok {
+			return id + "#notes"
+		}
 	}
-	id, _, _ := strings.Cut(row.SourceID, ":")
-	return id
-}
-
-func windowOverlaps(ev calendarEvent, row crawler.Row) bool {
-	if ev.Start.IsZero() {
-		return false
-	}
-	windowStart := ev.Start
-	windowEnd := ev.End
-	if windowEnd.IsZero() {
-		windowEnd = ev.Start.Add(2 * time.Hour)
-	}
-	point := row.WindowStart
-	if point.IsZero() {
-		return false
-	}
-	return !point.Before(windowStart) && !point.After(windowEnd)
+	return row.SourceID
 }
 
 // BestMeetingFidelity returns the highest fidelity among rows in one meeting.

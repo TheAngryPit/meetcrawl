@@ -1,6 +1,7 @@
 package enrich
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -8,83 +9,68 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/index/crawler"
 )
 
-// MatchEvent picks a calendar event for row using docs/SPEC.md §10 Q5 order:
-// explicit calendar_event_id, Meet link (attachment or hangout), then time overlap.
+const (
+	hangoutMatch = 1 << iota
+	attachmentMatch
+	uidMatch
+	instanceMatch
+)
+
+// MatchEvent picks the strongest match, then resolves repeated cues by time.
 func MatchEvent(row crawler.Row, events []calendar.Event) *calendar.Event {
-	if len(events) == 0 {
-		return nil
-	}
-	if hint := strings.TrimSpace(row.CalendarICal); hint != "" {
-		if ev := matchByCalendarHint(hint, events); ev != nil {
-			return ev
-		}
-	}
-	if fileID := attachmentDriveFileID(row); fileID != "" {
-		if ev := matchByAttachment(fileID, events); ev != nil {
-			return ev
-		}
-	}
-	if link := strings.TrimSpace(row.MeetLink); link != "" {
-		if ev := matchByHangout(link, events); ev != nil {
-			return ev
-		}
-	}
-	return matchByOverlap(row, events)
-}
+	hint := strings.TrimSpace(row.CalendarICal)
+	fileID := attachmentDriveFileID(row)
+	link := strings.TrimSpace(row.MeetLink)
 
-func matchByCalendarHint(hint string, events []calendar.Event) *calendar.Event {
+	var best *calendar.Event
+	var bestPriority int
 	for i := range events {
 		ev := &events[i]
-		if ev.ICalUID == hint || ev.ID == hint {
-			return ev
+		if ev.Start.IsZero() || strings.TrimSpace(ev.ICalUID) == "" {
+			continue
+		}
+		priority := matchPriority(ev, hint, fileID, link)
+		if priority == 0 && !windowOverlaps(ev.Start, ev.End, row.WindowStart) {
+			continue
+		}
+		if best == nil || priority > bestPriority ||
+			(priority == bestPriority && preferredOccurrence(ev, best, row.WindowStart)) {
+			best = ev
+			bestPriority = priority
 		}
 	}
-	return nil
+	return best
 }
 
-func matchByAttachment(fileID string, events []calendar.Event) *calendar.Event {
-	for i := range events {
-		ev := &events[i]
-		for _, attach := range ev.AttachmentFileIDs {
-			if attach == fileID {
-				return ev
-			}
-		}
+func matchPriority(ev *calendar.Event, hint, fileID, link string) int {
+	var priority int
+	if hint != "" && ev.ID == hint {
+		priority |= instanceMatch
 	}
-	return nil
-}
-
-func matchByHangout(link string, events []calendar.Event) *calendar.Event {
-	link = strings.TrimSpace(link)
-	for i := range events {
-		ev := &events[i]
-		if ev.HangoutLink != "" && ev.HangoutLink == link {
-			return ev
-		}
+	if hint != "" && ev.ICalUID == hint {
+		priority |= uidMatch
 	}
-	return nil
-}
-
-func windowOverlaps(start, end, point time.Time) bool {
-	if start.IsZero() {
-		return false
+	if fileID != "" && slices.Contains(ev.AttachmentFileIDs, fileID) {
+		priority |= attachmentMatch
 	}
-	windowStart := start
-	windowEnd := end
-	if windowEnd.IsZero() {
-		windowEnd = start.Add(2 * time.Hour)
+	if link != "" && ev.HangoutLink == link {
+		priority |= hangoutMatch
 	}
-	return !point.Before(windowStart) && !point.After(windowEnd)
+	return priority
 }
 
 // attachmentDriveFileID returns a Drive file id when the adapter encoded one in source_id (prefix before "#").
 func attachmentDriveFileID(row crawler.Row) string {
-	sourceID := strings.TrimSpace(row.SourceID)
-	if sourceID == "" {
-		return ""
+	fileID, _, _ := strings.Cut(strings.TrimSpace(row.SourceID), "#")
+	return fileID
+}
+
+func windowOverlaps(start, end, point time.Time) bool {
+	if start.IsZero() || point.IsZero() {
+		return false
 	}
-	if idx := strings.Index(sourceID, "#"); idx > 0 {
-		return sourceID[:idx]
+	if end.IsZero() {
+		end = start.Add(2 * time.Hour)
 	}
-	return sourceID
+	return !point.Before(start) && !point.After(end)
 }

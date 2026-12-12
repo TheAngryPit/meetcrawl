@@ -20,12 +20,8 @@ func ApplyRows(rows []crawler.Row, events []calendar.Event) {
 			continue
 		}
 		rows[i].CalendarICal = ev.ICalUID
-		if !ev.Start.IsZero() {
-			rows[i].WindowStart = ev.Start
-		}
-		if !ev.End.IsZero() {
-			rows[i].WindowEnd = ev.End
-		}
+		rows[i].WindowStart = ev.Start
+		rows[i].WindowEnd = ev.End
 		if ev.AttendeeCount > 0 && strings.TrimSpace(rows[i].Participants) == "" {
 			rows[i].Participants = strconv.Itoa(ev.AttendeeCount)
 		}

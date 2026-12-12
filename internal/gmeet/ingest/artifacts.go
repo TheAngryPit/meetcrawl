@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -38,11 +39,7 @@ func BuildArtifacts(
 	var rows []StoredRow
 	var driveRows []DriveRecord
 	for _, doc := range docs {
-		md, plain, err := client.ExportDocument(ctx, doc.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		parsed, err := parseExport(ctx, client, doc.ID, md, plain)
+		parsed, err := parseExport(ctx, client, doc.ID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -78,16 +75,21 @@ func BuildArtifacts(
 	return rows, driveRows, nil
 }
 
-func parseExport(ctx context.Context, client api.Client, fileID, md, plain string) (split.Result, error) {
-	parsed, _, err := split.ParseWithFormat(md, plain)
+func parseExport(ctx context.Context, client api.Client, fileID string) (split.Result, error) {
+	md, plain, err := client.ExportDocument(ctx, fileID)
 	if err == nil {
-		return parsed, nil
-	}
-	if strings.TrimSpace(plain) == "" {
-		plain, err = client.ExportPlainText(ctx, fileID)
-		if err != nil {
-			return split.Result{}, err
+		var parsed split.Result
+		parsed, err = split.Parse(md, plain)
+		if err == nil || strings.TrimSpace(plain) != "" {
+			return parsed, err
 		}
+	}
+	if ctx.Err() != nil {
+		return split.Result{}, ctx.Err()
+	}
+	plain, plainErr := client.ExportPlainText(ctx, fileID)
+	if plainErr != nil {
+		return split.Result{}, errors.Join(err, plainErr)
 	}
 	return split.Parse("", plain)
 }

@@ -11,7 +11,7 @@
 - `proof-metadata-deps`: `meetcrawl metadata --json` is `crawlkit.control.v1`, no `crawlkit/remote` import.
 - `proof-unsupported-schema`: an unknown schema exits non-zero with `unsupported_schema`.
 - `proof-commands`: `doctor` after `init`, `auth` failing closed without OAuth, `status` after index, and the registry synthetic test.
-- `proof-privacy`: `title_regex` and `[export_file] privacy_class` refused, a `shareable` rule yielding `shareable` meetings.
+- `proof-privacy`: refuse `title_regex`, unknown source kinds, unknown classes and unsupported `[export_file] privacy_class` settings. A `shareable` rule yields `shareable` meetings.
 
 ## How to get to it (user POV)
 
@@ -26,3 +26,4 @@
 ## Gotchas
 
 - A failing `make check` stops the drive before `scripts/proof.sh` runs. `bin/test_drive_pipeline.sh` proves that.
+- The drive sets `MEETCRAWL_CONFIG=/dev/null` for the proof to catch accidental use of the caller's config. The proof must create its own config inside the temporary home.

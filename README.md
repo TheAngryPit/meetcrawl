@@ -29,7 +29,7 @@ meetcrawl index
 meetcrawl search "standup"
 ```
 
-`meetcrawl search` prints one line per hit, the meeting id then a snippet, and prints nothing when there is no hit.
+`meetcrawl search` prints one line per hit, the meeting id then a snippet, and prints nothing when there is no hit. Both `--limit 5` and `--limit=5` return up to five hits. Before the first index, `meetcrawl status` reports zero counts without creating a database.
 
 Paths follow the platform:
 
@@ -50,6 +50,14 @@ meetcrawl search "quarterly planning"
 ```
 
 `--source all` takes no `--source-db`, `--fixture` or `--source-dir`. It includes export-file only when `source_dir` is set under `[export_file]` in the config.
+
+## Upgrading from v0.1.4 or earlier
+
+1. Stop the MCP server and review `[mcp] restricted_allowlist` before rebuilding. Set it to `[]` if you want to review access from scratch.
+2. Run `meetcrawl index` to rebuild from the existing archives. Each occurrence of a recurring event now has its own meeting id. Without a calendar match, a Gemini document keeps the notes meeting id for both tabs.
+3. Use `meetcrawl search` to check the new ids before restarting MCP. An allowed Gemini notes id now covers the transcript too. Add only the meetings you want agents to read.
+
+If indexing fails, the previous index stays in use. Fix the reported problem and rerun `meetcrawl index`.
 
 ## Why it exists
 
@@ -109,11 +117,13 @@ To keep the file elsewhere, set `oauth_client_path` under `[gmeet]` in the confi
 
 ## How agents use it
 
-Phase 1 offers three ways for an agent to read the archive.
+Use MCP for agents that need the restrictions in [Privacy rules](#privacy-rules).
 
-- The **`meetcrawl`** CLI syncs sources, rebuilds the index, searches, and reports status.
+- The **`meetcrawl`** CLI runs with the owner's access. Its search includes restricted meetings.
 - `meetcrawl mcp` is a read-only MCP server on stdio. MCP means Model Context Protocol. The tools are `search_meetings`, `get_meeting`, and `list_meetings`. The server opens the archive read-only. Each text result begins with a line that marks the meeting content as untrusted.
 - `skills/meetcrawl/SKILL.md` states when to use the CLI and the MCP tools, and how the privacy classes apply.
+
+MCP caps tool results at 256 KiB. Large results can omit the duplicate structured copy. If the text still exceeds the limit, the server ends the preview with `[truncated: response size cap]`.
 
 ## Privacy rules
 
@@ -134,7 +144,7 @@ A rule needs `class`: `private`, `restricted` or `shareable`. It can also set th
 
 There is no rule by title: titles are not indexed, and `meetcrawl index` refuses a rule that sets `title_regex`. If you used one with v0.1.0, those meetings were not restricted: replace the rule and run `meetcrawl index` again. Until that succeeds, the old index is still what `meetcrawl mcp` serves.
 
-The first rule that matches sets the class. A class other than the three above makes `meetcrawl index` fail.
+The first rule that matches sets the class. An unknown source kind or class makes `meetcrawl index` fail even if the source has never synced.
 
 `meetcrawl init` also writes `privacy_class = 'private'` under `[export_file]`. Leave it: `meetcrawl index` takes classes from the rules above and refuses any other value there. If you set it to `restricted` in v0.1.1 or earlier, those meetings were not restricted: use a rule with `source = "export-file"` instead, put it before any other rule that matches those meetings, and run `meetcrawl index` again. Until that succeeds, `meetcrawl mcp` still serves the old index.
 
@@ -149,7 +159,7 @@ restricted_allowlist = ["adhoc:4c2d79881e3e015f498f7701c066bf875eab52f990411c65c
 
 Archives stay on the local machine. Source adapters are read-only against live apps. The MCP server uses stdio and opens no listener. `meetcrawl auth` briefly listens on `127.0.0.1` to receive the Google OAuth redirect, and ignores requests that lack the expected `state`. Callers treat MCP output as untrusted data.
 
-A `restricted` meeting stays out of MCP results unless its meeting id is in `restricted_allowlist` in the config (see [Privacy rules](#privacy-rules)). The read log stores a hash of the query, never the query text.
+A `restricted` meeting stays out of MCP results unless its meeting id is in `restricted_allowlist` in the config (see [Privacy rules](#privacy-rules)). Each successful CLI search and each MCP tool call, including refused calls, adds one row to `reads.db`. The read log stores a hash of the query and omits the query text.
 
 Report a vulnerability in private. The steps are in [SECURITY.md](SECURITY.md).
 

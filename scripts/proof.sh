@@ -389,25 +389,22 @@ run_unsupported_schema() {
   log "unsupported_schema fail-closed ok"
 }
 
-run_title_regex_refused() {
-  log "title_regex privacy rule is refused"
-  local home cfg out code=0
-  home="$(mktemp -d)"
-  HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/title-regex.log" 2>&1
-  HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/title-regex.log" 2>&1
+run_rule_refused() {
+  local name="$1" rule="$2" reason="$3" home cfg out
+  log "refuse privacy rule: $name"
+  home="$(mktemp -d "${PROOF_HOME}/rule.XXXXXX")"
+  HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/$name.log" 2>&1
+  HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/$name.log" 2>&1
   cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
-  sed 's/rules = \[\]/rules = [{title_regex = "standup", class = "restricted"}]/' "${cfg}" >"${cfg}.new"
+  sed "s/rules = \[\]/rules = [{$rule}]/" "${cfg}" >"${cfg}.new"
   mv "${cfg}.new" "${cfg}"
-  grep -q title_regex "${cfg}" || fail "title_regex rule not written to config"
-  set +e
-  out="$(HOME="${home}" "${BINDIR}/meetcrawl" index 2>&1)"
-  code=$?
-  set -e
-  echo "${out}" >>"${PROOF_DIR}/title-regex.log"
-  [[ "${code}" -ne 0 ]] || fail "index accepted a title_regex rule"
-  printf '%s' "${out}" | grep -q "title_regex is not supported" || fail "title_regex refusal missing its reason"
-  [[ ! -f "$(data_root "${home}")/meetcrawl/meetcrawl.db" ]] || fail "index wrote a database with a title_regex rule"
-  rm -rf "${home}"
+  grep -Fq "$rule" "${cfg}" || fail "$name rule not written to config"
+  if out="$(HOME="${home}" "${BINDIR}/meetcrawl" index 2>&1)"; then
+    fail "index accepted $name"
+  fi
+  echo "${out}" >>"${PROOF_DIR}/$name.log"
+  [[ "$out" == *"$reason"* ]] || fail "$name refusal missing its reason: $out"
+  [[ ! -f "$(data_root "${home}")/meetcrawl/meetcrawl.db" ]] || fail "index wrote a database with $name"
 }
 
 run_shareable_class() {
@@ -464,6 +461,8 @@ summary = {
         "metadata_control_v1_no_remote_deps",
         "unsupported_schema_fail_closed",
         "title_regex_refused",
+        "unknown_rule_class_refused",
+        "unknown_source_kind_refused",
         "shareable_class",
         "export_privacy_class_refused",
         "doctor_after_init",
@@ -496,7 +495,9 @@ main() {
   run_rebuild_hash
   run_metadata_deps_check
   run_unsupported_schema
-  run_title_regex_refused
+  run_rule_refused title-regex 'title_regex = "standup", class = "restricted"' 'title_regex is not supported'
+  run_rule_refused unknown-class 'source = "grain", class = "invalid"' 'unknown class'
+  run_rule_refused unknown-kind 'source = "gmeet", class = "restricted"' 'unknown source kind'
   run_shareable_class
   run_export_privacy_class_refused
   run_registry_synthetic_test

@@ -5,7 +5,7 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.10.0
 GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.1
 DEADCODE := golang.org/x/tools/cmd/deadcode@v0.53.0
 
-.PHONY: help test test-race vet staticcheck deadcode vulncheck secrets tidy tidy-check fmt hygiene verify-drive-test release-check check
+.PHONY: help test test-race vet staticcheck deadcode vulncheck secrets tidy tidy-check fmt hygiene verify-drive-test release-output-check release-check check
 
 help:
 	@printf '%s\n' \
@@ -22,6 +22,7 @@ help:
 		'  tidy-check  Fail if go.mod or go.sum need tidying.' \
 		'  fmt         Fail if any file needs gofmt.' \
 		'  hygiene     Fail on missing docs, tracked secrets or forbidden files.' \
+		'  release-output-check Check that release packaging preserves existing files.' \
 		'  release-check Build the release archives for all four targets and verify their checksums.' \
 		'  check       Run tidy, fmt, hygiene, vet, staticcheck, deadcode, vulncheck, secrets, unit tests, race tests and release-check (GOWORK=off).'
 
@@ -65,7 +66,18 @@ hygiene:
 verify-drive-test:
 	bash .cursor/skills/verify-meetcrawl/bin/test_drive_pipeline.sh
 
-release-check:
+release-output-check:
+	@set -e; \
+	dir="$$(mktemp -d)"; \
+	trap 'rm -rf "$$dir"' EXIT; \
+	printf 'keep\n' >"$$dir/.prior-file"; \
+	if msg="$$(bash scripts/release.sh 0.0.0-check "$$dir" 2>&1)"; then \
+		echo 'release succeeded with a populated output directory'; exit 1; \
+	fi; \
+	printf '%s\n' "$$msg" | grep -q 'not empty'; \
+	test "$$(cat "$$dir/.prior-file")" = keep
+
+release-check: release-output-check
 	@set -e; \
 	dir="$$(mktemp -d)"; \
 	trap 'rm -rf "$$dir"' EXIT; \

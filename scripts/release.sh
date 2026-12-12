@@ -36,7 +36,7 @@ for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
     go build -trimpath -ldflags "-s -w -X $pkg.Version=$version" \
     -o "$stage/$name/meetcrawl" ./cmd/meetcrawl
   cp LICENSE README.md "$stage/$name/"
-  tar -C "$stage" -czf "$stage/dist/$name.tar.gz" "$name"
+  COPYFILE_DISABLE=1 tar --format=ustar --numeric-owner -C "$stage" -czf "$stage/dist/$name.tar.gz" "$name"
 done
 
 host="$(go env GOOS)_$(go env GOARCH)"

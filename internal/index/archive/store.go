@@ -82,13 +82,6 @@ func (s *Store) Close() error {
 	return s.inner.Close()
 }
 
-func (s *Store) Path() string {
-	if s == nil || s.inner == nil {
-		return ""
-	}
-	return s.inner.Path()
-}
-
 func (s *Store) ReplaceIndex(ctx context.Context, meetings []MeetingRecord, contents []ContentRecord, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
 		// An older index gains its columns here, in the same transaction that
@@ -236,57 +229,4 @@ func nullString(v string) any {
 		return nil
 	}
 	return v
-}
-
-func (s *Store) Status(ctx context.Context) (Status, error) {
-	st := Status{DBPath: s.Path()}
-	if err := s.inner.DB().QueryRowContext(ctx, `select count(*) from meetings`).Scan(&st.Meetings); err != nil {
-		return Status{}, err
-	}
-	if err := s.inner.DB().QueryRowContext(ctx, `select count(*) from meeting_contents`).Scan(&st.Contents); err != nil {
-		return Status{}, err
-	}
-	if err := s.inner.DB().QueryRowContext(ctx, `select count(*) from content_sources`).Scan(&st.Sources); err != nil {
-		return Status{}, err
-	}
-	var last sql.NullString
-	if err := s.inner.DB().QueryRowContext(ctx, `select max(finished_at) from index_runs`).Scan(&last); err != nil {
-		return Status{}, err
-	}
-	if last.Valid {
-		if ts, err := time.Parse(time.RFC3339Nano, last.String); err == nil {
-			st.LastIndex = ts
-		}
-	}
-	return st, nil
-}
-
-func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	ftsQuery := ckstore.FTS5TokenQuery(query)
-	if ftsQuery == "" {
-		return nil, fmt.Errorf("empty search query")
-	}
-	rows, err := s.inner.DB().QueryContext(ctx, `
-select c.meeting_id, snippet(meeting_contents_fts, 0, '', '', '…', 32)
-from meeting_contents_fts
-join meeting_contents c on c.rowid = meeting_contents_fts.rowid
-where meeting_contents_fts match ?
-limit ?
-`, ftsQuery, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var hits []SearchHit
-	for rows.Next() {
-		var hit SearchHit
-		if err := rows.Scan(&hit.MeetingID, &hit.Snippet); err != nil {
-			return nil, err
-		}
-		hits = append(hits, hit)
-	}
-	return hits, rows.Err()
 }

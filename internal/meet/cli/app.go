@@ -406,7 +406,7 @@ func (a App) runStatus(ctx context.Context, w io.Writer, flags GlobalFlags) erro
 		return err
 	}
 	defer rt.Close()
-	status, err := rt.Store.Status(ctx)
+	status, err := rt.Status(ctx)
 	if err != nil {
 		return err
 	}
@@ -430,7 +430,7 @@ func (a App) runSearch(ctx context.Context, w io.Writer, flags GlobalFlags, args
 		return err
 	}
 	defer rt.Close()
-	hits, err := rt.Store.Search(ctx, query, parseLimit(args, 50))
+	hits, err := rt.Search(ctx, query, parseLimit(args, 50))
 	if err != nil {
 		return err
 	}
@@ -446,6 +446,9 @@ func (a App) runSearch(ctx context.Context, w io.Writer, flags GlobalFlags, args
 func nonFlagArgs(args []string) []string {
 	out := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
+		if strings.HasPrefix(args[i], "--limit=") {
+			continue
+		}
 		if args[i] == "--limit" || args[i] == "--openwhispr-db" || args[i] == "--whispcrawl-db" ||
 			args[i] == "--gmeet-db" || args[i] == "--gmeetcrawl-db" ||
 			args[i] == "--export-file-db" || args[i] == "--exportcrawl-db" {

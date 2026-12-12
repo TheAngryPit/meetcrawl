@@ -79,7 +79,7 @@ func TestIndexDedupSearchAndRebuild(t *testing.T) {
 	}
 
 	expectedCalendarID := calendarMeetingID(t, "cal-synthetic-001", "2026-01-15T14:00:00Z")
-	store, err := archive.Open(context.Background(), indexDB)
+	store, err := archive.OpenReadOnly(context.Background(), indexDB)
 	if err != nil {
 		t.Fatalf("open index: %v", err)
 	}
@@ -121,7 +121,7 @@ select count(*) from meetings where meeting_id like 'adhoc:%'
 		t.Fatalf("adhoc meetings = %d, want 1", adhocCount)
 	}
 
-	hits, err := store.Search(context.Background(), "reuniao", 10)
+	hits, err := store.SearchOwner(context.Background(), "reuniao", 10)
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}

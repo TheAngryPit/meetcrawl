@@ -149,7 +149,7 @@ func (env *handlerEnv) auditToolCalls(next sdkmcp.MethodHandler) sdkmcp.MethodHa
 			entry.Tool = req.Params.Name
 		}
 		result, err := next(context.WithValue(ctx, readEntryKey{}, &entry), method, request)
-		if logErr := env.record(context.WithoutCancel(ctx), entry); logErr != nil {
+		if logErr := reads.Append(context.WithoutCancel(ctx), env.logPath, entry); logErr != nil {
 			failure := &sdkmcp.CallToolResult{}
 			failure.SetError(errors.New("could not write read_log"))
 			return formatToolResult(failure)
@@ -159,13 +159,4 @@ func (env *handlerEnv) auditToolCalls(next sdkmcp.MethodHandler) sdkmcp.MethodHa
 		}
 		return formatToolResult(result.(*sdkmcp.CallToolResult))
 	}
-}
-
-func (env *handlerEnv) record(ctx context.Context, entry reads.Entry) error {
-	logStore, err := reads.OpenLog(ctx, env.logPath)
-	if err != nil {
-		return err
-	}
-	defer logStore.Close()
-	return logStore.Append(ctx, entry)
 }

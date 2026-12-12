@@ -29,7 +29,9 @@ meetcrawl index
 meetcrawl search "standup"
 ```
 
-`meetcrawl search` prints one line per hit, the meeting id then a snippet, and prints nothing when there is no hit.
+`meetcrawl search` prints the meeting id and a snippet for each hit. It returns up to 50 hits by default. Use `--limit 5` or `--limit=5` to change the limit to a positive integer.
+
+Before the first index, `meetcrawl status` reports zero meetings and `meetcrawl search` asks you to run `meetcrawl index`. Neither command creates the index. After indexing, a search with no hits prints nothing.
 
 Paths follow the platform:
 

@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"errors"
+	"os"
 
 	"github.com/TheAngryPit/meetcrawl/internal/index/archive"
 	mconfig "github.com/TheAngryPit/meetcrawl/internal/meetcrawl/config"
@@ -18,8 +20,8 @@ func Open(ctx context.Context, configPath string) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	store, err := archive.Open(ctx, cfg.DBPath)
-	if err != nil {
+	store, err := archive.OpenForReading(ctx, cfg.DBPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	return &Runtime{ConfigPath: resolved, Config: cfg, Store: store}, nil

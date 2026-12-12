@@ -26,6 +26,13 @@ func writeErrorJSON(w io.Writer, err error) error {
 	return writeJSON(w, Envelope{OK: false, Error: err.Error()})
 }
 
+func (flags GlobalFlags) reportError(w io.Writer, err error) error {
+	if flags.JSON {
+		_ = writeErrorJSON(w, err)
+	}
+	return err
+}
+
 func printKV(w io.Writer, key string, value any) {
 	fmt.Fprintf(w, "%s: %v\n", key, value)
 }

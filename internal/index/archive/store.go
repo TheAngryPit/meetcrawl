@@ -3,6 +3,7 @@ package archive
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -70,6 +71,16 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 	if err := state.EnsureSchema(ctx, inner.DB()); err != nil {
 		_ = inner.Close()
+		return nil, err
+	}
+	return &Store{inner: inner}, nil
+}
+
+var ErrIndexNotBuilt = errors.New("meeting index has not been built (run meetcrawl index)")
+
+func OpenForReading(ctx context.Context, path string) (*Store, error) {
+	inner, err := ckstore.OpenReadOnly(ctx, path)
+	if err != nil {
 		return nil, err
 	}
 	return &Store{inner: inner}, nil
@@ -262,6 +273,13 @@ func (s *Store) Status(ctx context.Context) (Status, error) {
 }
 
 func (s *Store) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
+	var built bool
+	if err := s.inner.DB().QueryRowContext(ctx, `select exists(select 1 from index_runs)`).Scan(&built); err != nil {
+		return nil, err
+	}
+	if !built {
+		return nil, ErrIndexNotBuilt
+	}
 	if limit <= 0 {
 		limit = 50
 	}

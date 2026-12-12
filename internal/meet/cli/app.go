@@ -10,6 +10,7 @@ import (
 
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/registry"
 	calprovider "github.com/TheAngryPit/meetcrawl/internal/calendar/provider"
+	"github.com/TheAngryPit/meetcrawl/internal/index/archive"
 	"github.com/TheAngryPit/meetcrawl/internal/index/build"
 	"github.com/TheAngryPit/meetcrawl/internal/index/reads"
 	mcpserver "github.com/TheAngryPit/meetcrawl/internal/mcp"
@@ -33,7 +34,7 @@ Commands:
              per-source archive overrides: --openwhispr-db / --whispcrawl-db, --gmeet-db /
              --gmeetcrawl-db, --export-file-db / --exportcrawl-db)
   status     Show index status
-  search     Full-text search indexed meeting content
+  search     Search indexed meeting content [--limit N] (default 50)
   metadata   Emit crawlkit.control.v1 manifest (--json)
   mcp        Read-only MCP server on stdio
   auth       Google OAuth for gmeet (optional --client, --manual)
@@ -403,12 +404,15 @@ func (a App) runIndex(ctx context.Context, w io.Writer, flags GlobalFlags, args 
 func (a App) runStatus(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 	rt, err := mruntime.Open(ctx, flags.ConfigPath)
 	if err != nil {
-		return err
+		return flags.reportError(w, err)
 	}
 	defer rt.Close()
-	status, err := rt.Store.Status(ctx)
-	if err != nil {
-		return err
+	status := archive.Status{DBPath: rt.Config.DBPath}
+	if rt.Store != nil {
+		status, err = rt.Store.Status(ctx)
+		if err != nil {
+			return flags.reportError(w, err)
+		}
 	}
 	if flags.JSON {
 		return writeEnvelope(w, status)
@@ -423,19 +427,19 @@ func (a App) runStatus(ctx context.Context, w io.Writer, flags GlobalFlags) erro
 func (a App) runSearch(ctx context.Context, w io.Writer, flags GlobalFlags, args []string) error {
 	query, limit, err := parseSearchArgs(args)
 	if err != nil {
-		if flags.JSON {
-			_ = writeErrorJSON(w, err)
-		}
-		return err
+		return flags.reportError(w, err)
 	}
 	rt, err := mruntime.Open(ctx, flags.ConfigPath)
 	if err != nil {
-		return err
+		return flags.reportError(w, err)
 	}
 	defer rt.Close()
+	if rt.Store == nil {
+		return flags.reportError(w, archive.ErrIndexNotBuilt)
+	}
 	hits, err := rt.Store.Search(ctx, query, limit)
 	if err != nil {
-		return err
+		return flags.reportError(w, err)
 	}
 	if flags.JSON {
 		return writeEnvelope(w, map[string]any{"query": query, "hits": hits})

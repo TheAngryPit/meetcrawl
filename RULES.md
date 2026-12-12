@@ -23,6 +23,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | `meetcrawl index` fails on an `[export_file] privacy_class` other than `private`. | `scripts/proof.sh` export_file privacy_class check | 2026-12-08: `restricted` there was ignored and the meetings stayed visible to MCP. |
 | One OpenWhispr note is one meeting, and its segment times count from the start of the recording. | `TestOpenWhisprFieldsOfOneNoteAreOneMeeting` and `TestFormatTranscript` | 2026-12-08: epoch-millisecond times printed as `[498922000:33:20]` and one note became two meetings. Fixtures held only the other form. |
 | The index rebuilds to the same rows. | `scripts/proof.sh` check 5 | none recorded |
+| CLI reads leave a missing index absent. Search requires a completed index and keeps the result limit out of the query. | `scripts/proof.sh`, `index_reads_test.go` and `search_limit_test.go` in `internal/meet/cli` | `status` and `search` both created empty databases. `--limit=1` became part of the search text. |
 | Unknown source schemas fail closed. | `scripts/proof.sh` check 7 | none recorded |
 | No `crawlkit/remote` import; manifest is `crawlkit.control.v1`. | `scripts/proof.sh` check 6 | none recorded |
 | The source snapshot is deleted after it is read. | `TestSyncLeavesNoCopyOfTheSourceDatabase` in `internal/whisp/sync` | #41: snapshot of the full OpenWhispr database stayed in the cache. |

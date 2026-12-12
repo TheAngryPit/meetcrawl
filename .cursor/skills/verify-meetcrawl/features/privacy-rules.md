@@ -25,5 +25,7 @@ A user decides which meetings an agent may read. `restricted` meetings are hidde
 
 - `shareable` and `private` look the same through MCP. Read the class from the index database.
 - The probe covers one source. Merged meetings take the strictest class, which `internal/index/privacy_merge_test.go` covers.
+- Each run uses a fresh subdirectory under the scratch path. The probe waits up to 30 seconds for each MCP initialization and tool reply.
+- To check a slow start, set `MEETCRAWL_BIN` to a wrapper that waits three seconds before starting the binary for `mcp` and passes all other commands through. The same visibility assertions must pass.
 - `[mcp] restricted_allowlist` is not driven here.
 - `calendar_ical` rules are covered by `scripts/proof.sh`, not by this drive.

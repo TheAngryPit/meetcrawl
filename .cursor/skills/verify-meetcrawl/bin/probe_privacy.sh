@@ -11,8 +11,8 @@ fail() {
   exit 1
 }
 
-rm -rf "$SCRATCH"
 mkdir -p "$SCRATCH"
+SCRATCH="$(mktemp -d "$SCRATCH/run.XXXXXX")"
 if [[ -z "$BIN" ]]; then
   BIN="$SCRATCH/meetcrawl"
   (cd "$REPO_ROOT" && go build -o "$BIN" ./cmd/meetcrawl)
@@ -24,6 +24,7 @@ run() { env -i HOME="$HOME_DIR" PATH="$PATH" "$BIN" "$@"; }
 new_home() {
   HOME_DIR="$SCRATCH/$1"
   mkdir -p "$HOME_DIR"
+  mkfifo "$HOME_DIR/requests" "$HOME_DIR/responses"
   run init >/dev/null
   run sync --source export-file --fixture "$FIXTURE" >/dev/null
   CFG="$(find "$HOME_DIR" -path '*meetcrawl/config.toml')"
@@ -43,14 +44,20 @@ index_db() { find "$HOME_DIR" -path '*meetcrawl/meetcrawl.db'; }
 classes() { sqlite3 "$(index_db)" "select privacy_class || ':' || count(*) from meetings group by privacy_class;"; }
 
 mcp_call() {
-  local tool="$1" args="$2"
+  local tool="$1" args="$2" reply pid
+  run mcp <"$HOME_DIR/requests" >"$HOME_DIR/responses" &
+  pid=$!
   {
-    printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}'
-    printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
-    printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"%s","arguments":%s}}\n' "$tool" "$args"
-    sleep 2
-  } | run mcp >"$HOME_DIR/mcp.out" || fail "$tool: mcp exited non-zero"
-  grep -q '"id":2' "$HOME_DIR/mcp.out" || fail "$tool: no reply"
+    printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' >&3
+    IFS= read -r -t 30 reply <&4 || fail "$tool: no initialize reply"
+    [[ "$reply" == *'"id":1'* && "$reply" == *'"result":'* ]] || fail "$tool: initialize failed"
+    printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}' >&3
+    printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"%s","arguments":%s}}\n' "$tool" "$args" >&3
+    IFS= read -r -t 30 reply <&4 || fail "$tool: no tool reply"
+    [[ "$reply" == *'"id":2'* && "$reply" == *'"result":'* ]] || fail "$tool: invalid tool reply"
+    printf '%s\n' "$reply" >"$HOME_DIR/mcp.out"
+  } 3>"$HOME_DIR/requests" 4<"$HOME_DIR/responses"
+  wait "$pid" || fail "$tool: mcp exited non-zero"
 }
 
 count_in_reply() { { grep -o "$1" "$HOME_DIR/mcp.out" || true; } | wc -l | tr -d ' '; }

@@ -12,12 +12,18 @@ if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
 fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-rm -rf "$out"
-mkdir -p "$out"
-out="$(cd "$out" && pwd)"
+mkdir -p -- "$out"
+out="$(cd -- "$out" && pwd)"
+shopt -s dotglob nullglob
+entries=("$out"/*)
+if (( ${#entries[@]} )); then
+  echo "release output directory is not empty: $out" >&2
+  exit 2
+fi
 
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/dist"
 
 pkg=github.com/TheAngryPit/meetcrawl/internal/meet/buildinfo
 
@@ -30,7 +36,7 @@ for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
     go build -trimpath -ldflags "-s -w -X $pkg.Version=$version" \
     -o "$stage/$name/meetcrawl" ./cmd/meetcrawl
   cp LICENSE README.md "$stage/$name/"
-  tar -C "$stage" -czf "$out/$name.tar.gz" "$name"
+  tar -C "$stage" -czf "$stage/dist/$name.tar.gz" "$name"
 done
 
 host="$(go env GOOS)_$(go env GOARCH)"
@@ -43,5 +49,6 @@ if [ -x "$native" ]; then
   fi
 fi
 
-(cd "$out" && shasum -a 256 -- *.tar.gz > checksums.txt)
+(cd "$stage/dist" && shasum -a 256 -- *.tar.gz > checksums.txt)
+mv "$stage/dist"/* "$out/"
 ls -1 "$out"

@@ -10,7 +10,7 @@
 - `proof-readonly-rebuild`: source sha256 unchanged, index rebuild gives the same row hash.
 - `proof-metadata-deps`: `meetcrawl metadata --json` is `crawlkit.control.v1`, no `crawlkit/remote` import.
 - `proof-unsupported-schema`: an unknown schema exits non-zero with `unsupported_schema`.
-- `proof-commands`: `doctor` after `init`, `auth` failing closed without OAuth, `status` after index, and the registry synthetic test.
+- `proof-commands`: After `init`, check `doctor`, zero status counts and the JSON error for a first search. Neither read creates an index. Also check `auth` without OAuth, `status` after indexing, `--limit=1` on a Portuguese search and the registry synthetic test.
 - `proof-privacy`: refuse `title_regex`, unknown source kinds, unknown classes and unsupported `[export_file] privacy_class` settings. A `shareable` rule yields `shareable` meetings.
 
 ## How to get to it (user POV)

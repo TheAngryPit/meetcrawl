@@ -96,6 +96,19 @@ run_doctor_after_init() {
   log "doctor ok"
 }
 
+run_before_index() {
+  local out
+  out="$("${BINDIR}/meetcrawl" --json status)"
+  [[ "$(json_get result.meetings "${out}")" == 0 ]] || fail "expected zero meetings before indexing"
+  if out="$("${BINDIR}/meetcrawl" --json search standup 2>>"${PROOF_DIR}/before-index.log")"; then
+    fail "search succeeded before indexing"
+  fi
+  echo "${out}" >>"${PROOF_DIR}/before-index.log"
+  [[ -n "${out}" && "$(json_get error "${out}")" == *"meetcrawl index"* ]] || fail "search omitted the indexing hint from JSON"
+  [[ ! -e "${INDEX_DB}" ]] || fail "status or search created the index"
+  log "status and search before indexing ok"
+}
+
 run_auth_no_network() {
   log "check: auth fails closed without oauth client (no network)"
   local auth_code=0 auth_out
@@ -122,6 +135,7 @@ run_sync_ingest() {
   log "check 1: meetcrawl sync ingest counts"
   "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/meet-init.log" 2>&1
   run_doctor_after_init
+  run_before_index
   run_auth_no_network
   local whisp_out
   whisp_out="$("${BINDIR}/meetcrawl" --json sync --source openwhispr --source-db "${WHISP_SUPPORTED_DB}" 2>>"${PROOF_DIR}/whisp-sync.log")"
@@ -274,13 +288,13 @@ where cs.source in ('openwhispr','gmeet-gemini')
   log "calendar enrichment linked synthetic event"
 
   local search_out
-  search_out="$("${BINDIR}/meetcrawl" --json search reuniao 2>>"${PROOF_DIR}/search.log")"
+  search_out="$("${BINDIR}/meetcrawl" --json search reuniao --limit=1 2>>"${PROOF_DIR}/search.log")"
   echo "${search_out}" >>"${PROOF_DIR}/search.log"
   SEARCH_JSON="${search_out}" python3 <<'PY' || fail "pt-PT search missed accented fixture text"
 import json, os
 doc = json.loads(os.environ["SEARCH_JSON"])
 hits = doc.get("result", {}).get("hits") or doc.get("hits")
-if not hits:
+if not hits or len(hits) != 1:
     raise SystemExit(1)
 snip = (hits[0].get("snippet") or "").lower()
 if "reuni" not in snip:
@@ -464,6 +478,7 @@ summary = {
         "shareable_class",
         "export_privacy_class_refused",
         "doctor_after_init",
+        "reads_before_index",
         "auth_fail_closed_no_oauth",
         "status_after_index",
         "registry_synthetic_index_mcp",

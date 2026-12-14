@@ -7,6 +7,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | Rule | Enforced by | Past mistake it caught |
 |---|---|---|
 | A timing-only edit survives recovery even when the normalized text and provider revision stay unchanged. A retry adds no duplicate. | `check_segment_edits` and `check_all_sources` in `scripts/check_recovery.py` | Grain segment boundaries were lost during normalization. |
+| Verify content hashes and indexed source records before publishing or restoring a snapshot. | `check_inconsistent_sources` in `scripts/check_recovery.py` | Valid SQLite and encrypted chunks hid a damaged original and a different archive of the same kind. |
 | A partial sync retains missing items. Restoring a verified encrypted snapshot preserves current data, revisions and originals. Corruption and existing destinations stop recovery. | `scripts/check_recovery.py` in `scripts/proof.sh`, `TestCommittedWALAndMultipleChunks` | A later export omitted a file and erased its only archived copy. |
 | Only a Gemini document ID can match a Calendar Drive attachment. A reused Meet link needs time overlap. | `scripts/check_calendar_scope.py` and `TestReusableMeetLinkDoesNotMatchOutsideEvent` | An unrelated attachment with the same ID moved a Grain meeting to the wrong date. |
 | `go.mod` and `go.sum` are tidy. | `make tidy-check` | none recorded |

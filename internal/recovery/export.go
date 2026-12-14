@@ -133,6 +133,9 @@ func Export(ctx context.Context, archive, out string) (count int, resultErr erro
 	if state != coverageReady {
 		return 0, fmt.Errorf("could not verify archive for export (%s)", state)
 	}
+	if len(entries) == 0 {
+		return 0, errors.New("no preserved originals or files to export")
+	}
 	if !exportStillAt(parent, name, identity) {
 		return 0, errors.New("export destination changed during export")
 	}

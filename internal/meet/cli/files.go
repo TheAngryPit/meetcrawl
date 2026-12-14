@@ -69,16 +69,16 @@ func runExport(ctx context.Context, w io.Writer, g GlobalFlags, c config.Config,
 	source := fs.String("source", "", "one source")
 	out := fs.String("out", "", "new private directory")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *out == "" {
-		return reportError(w, g, errors.New("usage: meetcrawl backup export --source NAME --out NEW_DIR"))
+		return errors.New("usage: meetcrawl backup export --source NAME --out NEW_DIR")
 	}
 	name, err := registry.ParseName(*source)
 	if err != nil {
-		return reportError(w, g, err)
+		return err
 	}
 	entry, _ := registry.EntryFor(name)
 	count, err := recovery.Export(ctx, entry.ArchivePath(config.ConfigView(c)), *out)
 	if err != nil {
-		return reportError(w, g, err)
+		return err
 	}
 	if g.JSON {
 		return writeEnvelope(w, map[string]int{"files": count})

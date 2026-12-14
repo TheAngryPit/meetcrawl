@@ -20,6 +20,8 @@ def run(home, *args, fail=False):
     assert (proc.returncode != 0) == fail, (args, proc.stderr)
     if not fail:
         return json.loads(proc.stdout)["result"]
+    if args[:2] == ("backup", "export") or "--files" in args:
+        assert json.loads(proc.stdout)["ok"] is False
 
 
 def rows(home, db, table):

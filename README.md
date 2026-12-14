@@ -77,7 +77,11 @@ meetcrawl index --reuse-calendar
 
 The restored index is immediately searchable. The optional last command rebuilds offline using saved Calendar associations for unchanged records. Restore uses default database locations, preserves privacy rules and the MCP restricted allowlist, and refuses existing databases or config. Reconnect sources separately. Keep using the saved key for subsequent backups of that repository.
 
-Sync keeps previously seen records even if a later scan omits them. Edits replace the searchable version. Previous states stay in each archive’s `artifact_revisions` table. The `originals` table keeps supported export files and Gemini document exports byte for byte from the first sync with this version. Other adapters preserve the meeting data they ingest. Provider accounts, OAuth files, external attachment links’ targets, source application databases and unsynced material are outside the backup. Use only trusted backups and protect both live databases and original documents as private data.
+Sync keeps previously seen records even if a later scan omits them. Edits replace the searchable version. Previous states stay in each archive’s `artifact_revisions` table. The `originals` table keeps supported export files and Gemini document exports byte for byte from the first sync with this version. OpenWhispr keeps the original note and summary text, plus the supported transcript fields. The eight API adapters save structured transcript segments before flattening them for search. These records retain timing and speaker fields supplied by each parser. They exclude unrecognized response fields. A timing-only edit can therefore produce a new archive record without duplicating a search result.
+
+Run sync again after upgrading to capture material that is still available. Earlier backups cannot reconstruct fields that an older sync discarded. The extra records stay in the local archive and encrypted backups. MCP continues to read the search index.
+
+Provider accounts, OAuth files, external attachment links’ targets, source application databases and unsynced material are outside the backup. Use only trusted backups and protect both live databases and original documents as private data.
 
 ## Upgrading from v0.1.4 or earlier
 

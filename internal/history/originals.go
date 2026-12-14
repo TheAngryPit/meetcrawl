@@ -47,7 +47,7 @@ values (?, ?, ?, ?, ?, ?)
 		record.SourceID = strings.TrimSpace(record.SourceID)
 		record.Revision = strings.TrimSpace(record.Revision)
 		record.ContentType = strings.TrimSpace(record.ContentType)
-		if record.SourceID == "" || record.Revision == "" || record.ContentType == "" || len(record.Bytes) == 0 {
+		if record.SourceID == "" || record.ContentType == "" || len(record.Bytes) == 0 {
 			return fmt.Errorf("invalid original record for source %q", record.SourceID)
 		}
 		sum := sha256.Sum256(record.Bytes)

@@ -2,12 +2,14 @@ package sync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	"github.com/TheAngryPit/meetcrawl/internal/whisp/archive"
 	wconfig "github.com/TheAngryPit/meetcrawl/internal/whisp/config"
@@ -92,6 +94,7 @@ func Run(ctx context.Context, cfg wconfig.Config, opts Options) (Result, error) 
 	}
 	var artifacts []source.Artifact
 	var stored []archive.StoredArtifact
+	var originals []history.OriginalRecord
 	for _, note := range notes {
 		noteArtifacts, err := wsource.ArtifactsForNote(note, version)
 		if err != nil {
@@ -103,6 +106,37 @@ func Run(ctx context.Context, cfg wconfig.Config, opts Options) (Result, error) 
 				Artifact:        artifact,
 				CalendarEventID: note.CalendarEventID,
 				Participants:    note.Participants,
+			})
+		}
+		transcript := []byte(note.Transcript)
+		contentType := "text/plain"
+		if segments, ok := wsource.ParseSegments(note.Transcript); ok {
+			transcript, err = json.Marshal(segments)
+			if err != nil {
+				return Result{}, fmt.Errorf("marshal safe transcript segments for note %d: %w", note.ID, err)
+			}
+			contentType = "application/json"
+		}
+		if len(transcript) > 0 {
+			originals = append(originals, history.OriginalRecord{
+				SourceID:    fmt.Sprintf("%d:transcript", note.ID),
+				Revision:    note.SourceRevision,
+				ContentType: contentType,
+				Bytes:       transcript,
+			})
+		}
+		for _, field := range []struct {
+			suffix string
+			text   string
+		}{{suffix: "notes", text: note.Content}, {suffix: "summary", text: note.EnhancedContent}} {
+			if field.text == "" {
+				continue
+			}
+			originals = append(originals, history.OriginalRecord{
+				SourceID:    fmt.Sprintf("%d:%s", note.ID, field.suffix),
+				Revision:    note.SourceRevision,
+				ContentType: "text/plain",
+				Bytes:       []byte(field.text),
 			})
 		}
 	}
@@ -119,7 +153,7 @@ func Run(ctx context.Context, cfg wconfig.Config, opts Options) (Result, error) 
 		return Result{}, err
 	}
 	defer archiveStore.Close()
-	if err := archiveStore.ReplaceArtifacts(ctx, stored, version, finishedAt); err != nil {
+	if err := archiveStore.ReplaceArtifactsAndOriginals(ctx, stored, originals, version, finishedAt); err != nil {
 		return Result{}, err
 	}
 	if err := archiveStore.RecordSyncRun(ctx, string(source.OutcomeOK), "", len(artifacts), finishedAt); err != nil {

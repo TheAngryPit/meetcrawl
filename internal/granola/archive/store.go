@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/history"
-	"github.com/TheAngryPit/meetcrawl/internal/source"
 	"github.com/openclaw/crawlkit/state"
 	ckstore "github.com/openclaw/crawlkit/store"
 )
@@ -15,11 +14,7 @@ type Store struct {
 	inner *ckstore.Store
 }
 
-type StoredArtifact struct {
-	Artifact        source.Artifact
-	CalendarEventID string
-	Participants    string
-}
+type StoredArtifact = history.StoredArtifact
 
 type Status struct {
 	Artifacts int
@@ -47,6 +42,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		_ = inner.Close()
 		return nil, err
 	}
+	if err := history.EnsureOriginalsSchema(ctx, inner.DB()); err != nil {
+		_ = inner.Close()
+		return nil, err
+	}
 	return &Store{inner: inner}, nil
 }
 
@@ -59,37 +58,7 @@ func (s *Store) Close() error {
 
 func (s *Store) ReplaceArtifacts(ctx context.Context, artifacts []StoredArtifact, crawlerVersion string, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
-		updated := finishedAt.UTC().Format(time.RFC3339Nano)
-		for _, stored := range artifacts {
-			artifact := stored.Artifact
-			if err := artifact.Validate(); err != nil {
-				return err
-			}
-			prov, err := source.ProvenanceForArtifact(artifact, crawlerVersion)
-			if err != nil {
-				return err
-			}
-			windowStart := ""
-			if !artifact.Window.Start.IsZero() {
-				windowStart = artifact.Window.Start.UTC().Format(time.RFC3339Nano)
-			}
-			windowEnd := ""
-			if !artifact.Window.End.IsZero() {
-				windowEnd = artifact.Window.End.UTC().Format(time.RFC3339Nano)
-			}
-			row := history.ArtifactRow{
-				SourceID: artifact.SourceID, SourceRevision: artifact.SourceRevision,
-				Fidelity: artifact.Fidelity.String(), PrivacyClass: string(artifact.Privacy),
-				NormalizedText: artifact.NormalizedText, ContentHash: source.ContentHash(artifact.NormalizedText),
-				ProvenanceHash: prov, WindowStart: windowStart, WindowEnd: windowEnd,
-				Language: artifact.Language, CalendarEventID: stored.CalendarEventID,
-				Participants: stored.Participants, UpdatedAt: updated,
-			}
-			if err := history.UpsertArtifact(ctx, tx, row); err != nil {
-				return err
-			}
-		}
-		return nil
+		return history.ReplaceTranscriptArtifacts(ctx, tx, artifacts, crawlerVersion, finishedAt)
 	})
 }
 

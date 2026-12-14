@@ -54,6 +54,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		_ = inner.Close()
 		return nil, err
 	}
+	if err := history.EnsureOriginalsSchema(ctx, inner.DB()); err != nil {
+		_ = inner.Close()
+		return nil, err
+	}
 	return &Store{inner: inner}, nil
 }
 
@@ -64,7 +68,7 @@ func (s *Store) Close() error {
 	return s.inner.Close()
 }
 
-func (s *Store) ReplaceArtifacts(ctx context.Context, artifacts []StoredArtifact, crawlerVersion string, finishedAt time.Time) error {
+func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []StoredArtifact, originals []history.OriginalRecord, crawlerVersion string, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
 		updated := finishedAt.UTC().Format(time.RFC3339Nano)
 		for _, stored := range artifacts {
@@ -95,6 +99,9 @@ func (s *Store) ReplaceArtifacts(ctx context.Context, artifacts []StoredArtifact
 			if err := history.UpsertArtifact(ctx, tx, row); err != nil {
 				return err
 			}
+		}
+		if err := history.InsertOriginals(ctx, tx, originals, updated); err != nil {
+			return err
 		}
 		return nil
 	})

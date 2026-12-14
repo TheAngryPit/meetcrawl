@@ -10,7 +10,8 @@ create table if not exists meetings (
   best_fidelity text not null,
   privacy_class text not null,
   ical_uid text,
-  event_start_utc text
+  event_start_utc text,
+  original_start_utc text
 );
 
 create table if not exists meeting_fidelities (

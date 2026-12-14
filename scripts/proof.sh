@@ -502,6 +502,7 @@ main() {
   build_binaries
   run_sync_ingest
   python3 scripts/check_calendar_scope.py "${BINDIR}/meetcrawl"
+  python3 scripts/check_rescheduled.py "${BINDIR}/meetcrawl"
   python3 scripts/check_recovery.py "${BINDIR}/meetcrawl"
   run_index_checks
   record_fixture_hashes "${fixture_sha256_file}.after"

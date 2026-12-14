@@ -16,12 +16,13 @@ type Store struct {
 }
 
 type MeetingRecord struct {
-	MeetingID     string
-	BestFidelity  source.Fidelity
-	Privacy       source.PrivacyClass
-	ICalUID       string
-	EventStartUTC string
-	Fidelities    []source.Fidelity
+	MeetingID        string
+	BestFidelity     source.Fidelity
+	Privacy          source.PrivacyClass
+	ICalUID          string
+	EventStartUTC    string
+	OriginalStartUTC string
+	Fidelities       []source.Fidelity
 }
 
 type ContentRecord struct {
@@ -96,8 +97,8 @@ func (s *Store) ReplaceIndex(ctx context.Context, meetings []MeetingRecord, cont
 			}
 		}
 		meetingStmt, err := tx.PrepareContext(ctx, `
-insert into meetings(meeting_id, best_fidelity, privacy_class, ical_uid, event_start_utc)
-values (?, ?, ?, ?, ?)
+insert into meetings(meeting_id, best_fidelity, privacy_class, ical_uid, event_start_utc, original_start_utc)
+values (?, ?, ?, ?, ?, ?)
 `)
 		if err != nil {
 			return err
@@ -136,6 +137,7 @@ insert into content_sources(
 				string(meeting.Privacy),
 				nullString(meeting.ICalUID),
 				nullString(meeting.EventStartUTC),
+				nullString(meeting.OriginalStartUTC),
 			); err != nil {
 				return err
 			}
@@ -190,16 +192,21 @@ type sqlRunner interface {
 
 func ensureColumns(ctx context.Context, db sqlRunner) error {
 	for _, add := range addedColumns {
-		has, err := hasColumn(ctx, db, add.table, add.column)
-		if err != nil {
+		if err := ensureColumn(ctx, db, add.table, add.column, add.ddl); err != nil {
 			return err
 		}
-		if has {
-			continue
-		}
-		if _, err := db.ExecContext(ctx, fmt.Sprintf("alter table %s add column %s %s", add.table, add.column, add.ddl)); err != nil {
-			return fmt.Errorf("add %s.%s: %w", add.table, add.column, err)
-		}
+	}
+	// Older indexes can be read without this field until the next rebuild.
+	return ensureColumn(ctx, db, "meetings", "original_start_utc", "text")
+}
+
+func ensureColumn(ctx context.Context, db sqlRunner, table, column, ddl string) error {
+	has, err := hasColumn(ctx, db, table, column)
+	if err != nil || has {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, fmt.Sprintf("alter table %s add column %s %s", table, column, ddl)); err != nil {
+		return fmt.Errorf("add %s.%s: %w", table, column, err)
 	}
 	return nil
 }

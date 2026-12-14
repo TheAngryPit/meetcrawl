@@ -102,7 +102,7 @@ func (c *LiveClient) ListCalendarEvents(ctx context.Context) ([]CalendarEvent, e
 			TimeMin(timeMin).
 			TimeMax(timeMax).
 			MaxResults(250).
-			Fields("nextPageToken, items(id, iCalUID, start, end, hangoutLink, attendees, attachments(fileId))").
+			Fields("nextPageToken, items(id, iCalUID, start, originalStartTime, end, hangoutLink, attendees, attachments(fileId))").
 			Context(ctx)
 		if pageToken != "" {
 			call = call.PageToken(pageToken)
@@ -119,6 +119,10 @@ func (c *LiveClient) ListCalendarEvents(ctx context.Context) ([]CalendarEvent, e
 			if err != nil {
 				continue
 			}
+			originalStart, err := originalEventTime(item.OriginalStartTime)
+			if err != nil {
+				return nil, fmt.Errorf("calendar event %q originalStartTime: %w", item.Id, err)
+			}
 			var attach []string
 			for _, a := range item.Attachments {
 				if a != nil && a.FileId != "" {
@@ -133,6 +137,7 @@ func (c *LiveClient) ListCalendarEvents(ctx context.Context) ([]CalendarEvent, e
 				ID:            item.Id,
 				ICalUID:       item.ICalUID,
 				Start:         start,
+				OriginalStart: originalStart,
 				End:           end,
 				AttendeeCount: attendees,
 				AttachmentIDs: attach,
@@ -145,6 +150,30 @@ func (c *LiveClient) ListCalendarEvents(ctx context.Context) ([]CalendarEvent, e
 		}
 	}
 	return out, nil
+}
+
+func originalEventTime(value *calendar.EventDateTime) (time.Time, error) {
+	if value == nil {
+		return time.Time{}, nil
+	}
+	raw := value.DateTime
+	if raw == "" {
+		raw = value.Date
+	}
+	if raw == "" {
+		return time.Time{}, fmt.Errorf("missing dateTime or date")
+	}
+	return parseEventTime(raw)
+}
+
+func parseEventTime(raw string) (time.Time, error) {
+	if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+		return ts.UTC(), nil
+	}
+	if ts, err := time.Parse("2006-01-02", raw); err == nil {
+		return ts.UTC(), nil
+	}
+	return time.Time{}, fmt.Errorf("invalid dateTime or date %q", raw)
 }
 
 func eventWindow(item *calendar.Event) (time.Time, time.Time, error) {

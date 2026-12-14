@@ -88,6 +88,100 @@ func TestMeetingExposesSourcesStartAndParticipants(t *testing.T) {
 	}
 }
 
+func TestSavedOccurrencesRetainsRecurrenceAnchorAndMovedSchedule(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "meetcrawl.db")
+	store, err := archive.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.ReplaceIndex(ctx,
+		[]archive.MeetingRecord{{
+			MeetingID: "moved-occurrence", BestFidelity: source.FidelityNotes, Privacy: source.PrivacyPrivate,
+			ICalUID: "weekly-series", EventStartUTC: "2026-03-15T10:00:00Z",
+			OriginalStartUTC: "2026-03-08T10:00:00Z",
+		}},
+		[]archive.ContentRecord{{
+			MeetingID: "moved-occurrence", ContentHash: "h1", NormalizedText: "moved meeting",
+			Fidelity: source.FidelityNotes,
+			Sources:  []archive.SourceLink{{Source: "export-file", SourceID: "a", ProvenanceHash: "p1", Fidelity: source.FidelityNotes}},
+		}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ro, err := archive.OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	saved, err := ro.SavedOccurrences(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := saved[[3]string{"export-file", "a", "p1"}]
+	if event.ICalUID != "weekly-series" || !event.Start.Equal(time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC)) ||
+		!event.OriginalStart.Equal(time.Date(2026, 3, 8, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("SavedOccurrences event = %+v, want moved schedule plus recurrence anchor", event)
+	}
+}
+
+func TestIndexWithoutOptionalOriginalStartRemainsReadable(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "meetcrawl.db")
+	store, err := archive.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.ReplaceIndex(ctx,
+		[]archive.MeetingRecord{{
+			MeetingID: "m1", BestFidelity: source.FidelityNotes, Privacy: source.PrivacyPrivate,
+			ICalUID: "series", EventStartUTC: "2026-03-15T10:00:00Z",
+		}},
+		[]archive.ContentRecord{{
+			MeetingID: "m1", ContentHash: "h1", NormalizedText: "searchable old meeting", Fidelity: source.FidelityNotes,
+			Sources: []archive.SourceLink{{Source: "export-file", SourceID: "a", ProvenanceHash: "p1", Fidelity: source.FidelityNotes}},
+		}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`alter table meetings drop column original_start_utc`); err != nil {
+		db.Close()
+		t.Fatalf("make pre-feature index: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ro, err := archive.OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatalf("OpenReadOnly pre-feature index = %v", err)
+	}
+	defer ro.Close()
+	hits, err := ro.SearchOwner(ctx, "searchable", 10)
+	if err != nil || len(hits) != 1 || hits[0].MeetingID != "m1" {
+		t.Fatalf("SearchOwner on pre-feature index = %+v, %v", hits, err)
+	}
+	saved, err := ro.SavedOccurrences(ctx)
+	if err != nil {
+		t.Fatalf("SavedOccurrences on pre-feature index = %v", err)
+	}
+	event := saved[[3]string{"export-file", "a", "p1"}]
+	if !event.OriginalStart.IsZero() || !event.Start.Equal(time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("SavedOccurrences pre-feature event = %+v", event)
+	}
+}
+
 func TestSourcesWithoutWindowOrParticipantsStayAbsent(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

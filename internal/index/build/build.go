@@ -2,6 +2,9 @@ package build
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -85,7 +88,9 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		if err != nil {
 			return Result{}, fmt.Errorf("index: calendar enrichment: %w", err)
 		}
-		enrich.ApplyRows(rows, events)
+		if err := enrich.ApplyRows(rows, events); err != nil {
+			return Result{}, err
+		}
 	}
 	meetingIDs, err := index.AssignMeetingIDs(rows)
 	if err != nil {
@@ -141,6 +146,10 @@ func assemble(rows []crawler.Row, meetingIDs map[int]string) ([]archive.MeetingR
 			fidelitySet[row.Fidelity] = struct{}{}
 			privacyClasses[i] = row.Privacy
 		}
+		privacyClass := index.StrictestPrivacy(privacyClasses)
+		if privacyClass == source.PrivacyRestricted && hasOriginalStart(meetingRows) {
+			meetingID = restrictedAnchorMeetingID(meetingID, meetingRows)
+		}
 		var fidelities []source.Fidelity
 		for f := range fidelitySet {
 			fidelities = append(fidelities, f)
@@ -148,14 +157,15 @@ func assemble(rows []crawler.Row, meetingIDs map[int]string) ([]archive.MeetingR
 		sort.Slice(fidelities, func(i, j int) bool {
 			return fidelities[i].Rank() < fidelities[j].Rank()
 		})
-		ical, eventStart := calendarFields(meetingID, meetingRows)
+		ical, eventStart, originalStart := calendarFields(meetingID, meetingRows)
 		meetings = append(meetings, archive.MeetingRecord{
-			MeetingID:     meetingID,
-			BestFidelity:  index.BestMeetingFidelity(meetingRows),
-			Privacy:       index.StrictestPrivacy(privacyClasses),
-			ICalUID:       ical,
-			EventStartUTC: eventStart,
-			Fidelities:    fidelities,
+			MeetingID:        meetingID,
+			BestFidelity:     index.BestMeetingFidelity(meetingRows),
+			Privacy:          privacyClass,
+			ICalUID:          ical,
+			EventStartUTC:    eventStart,
+			OriginalStartUTC: originalStart,
+			Fidelities:       fidelities,
 		})
 		contentGroups := map[string][]int{}
 		for _, idx := range idxs {
@@ -204,6 +214,51 @@ func assemble(rows []crawler.Row, meetingIDs map[int]string) ([]archive.MeetingR
 	return meetings, contents, nil
 }
 
+func hasOriginalStart(rows []crawler.Row) bool {
+	for _, row := range rows {
+		if !row.Occurrence().OriginalStart.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
+// restrictedAnchorMeetingID binds an allowlist entry to the archived source
+// content and metadata. Calendar schedule fields are deliberately excluded so
+// a reschedule does not invalidate permission for an unchanged recording.
+func restrictedAnchorMeetingID(meetingID string, rows []crawler.Row) string {
+	type sourceFingerprint struct {
+		Kind         string `json:"kind"`
+		SourceID     string `json:"source_id"`
+		ContentHash  string `json:"content_hash"`
+		Revision     string `json:"revision"`
+		Fidelity     string `json:"fidelity"`
+		Language     string `json:"language"`
+		WindowStart  string `json:"window_start"`
+		WindowEnd    string `json:"window_end"`
+		Participants string `json:"participants"`
+	}
+	encoded := make([]string, 0, len(rows))
+	for _, row := range rows {
+		data, _ := json.Marshal(sourceFingerprint{
+			Kind:         row.Source.String(),
+			SourceID:     row.SourceID,
+			ContentHash:  row.ContentHash,
+			Revision:     row.SourceRevision,
+			Fidelity:     row.Fidelity.String(),
+			Language:     row.Language,
+			WindowStart:  formatUTC(row.WindowStart),
+			WindowEnd:    formatUTC(row.WindowEnd),
+			Participants: row.Participants,
+		})
+		encoded = append(encoded, string(data))
+	}
+	sort.Strings(encoded)
+	payload, _ := json.Marshal(encoded)
+	sum := sha256.Sum256(append([]byte("restricted-calendar-occurrence-v1|"+meetingID+"|"), payload...))
+	return hex.EncodeToString(sum[:])
+}
+
 func formatUTC(t time.Time) string {
 	if t.IsZero() {
 		return ""
@@ -211,18 +266,22 @@ func formatUTC(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func calendarFields(meetingID string, rows []crawler.Row) (string, string) {
+func calendarFields(meetingID string, rows []crawler.Row) (string, string, string) {
 	if strings.HasPrefix(meetingID, "adhoc:") {
-		return "", ""
+		return "", "", ""
 	}
 	var earliest calendar.Event
 	for _, row := range rows {
 		ev := row.Occurrence()
-		if ev.ICalUID != "" && !ev.Start.IsZero() && (earliest.Start.IsZero() || ev.Start.Before(earliest.Start)) {
+		if ev.ICalUID == "" || ev.Start.IsZero() {
+			continue
+		}
+		preferOriginal := ev.Start.Equal(earliest.Start) && earliest.OriginalStart.IsZero() && !ev.OriginalStart.IsZero()
+		if earliest.Start.IsZero() || ev.Start.Before(earliest.Start) || preferOriginal {
 			earliest = ev
 		}
 	}
-	return earliest.ICalUID, formatUTC(earliest.Start)
+	return earliest.ICalUID, formatUTC(earliest.Start), formatUTC(earliest.OriginalStart)
 }
 
 func bestContentFidelity(idxs []int, rows []crawler.Row) source.Fidelity {

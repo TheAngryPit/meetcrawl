@@ -150,7 +150,15 @@ def check_inconsistent_sources(root):
     assert not run(live, "backup", "list")
 
     run(live, "index")
+    # A sync after indexing legitimately moves the indexed version to history.
+    (live / "input/same.txt").write_text("Synthetic revised")
+    run(live, "sync", "--source", "export-file", "--source-dir", str(live / "input"))
     good = run(live, "backup")
+    recovered = root / "recovered"
+    run(recovered, "restore", "--repo", good["repo"], "--key", good["key"])
+    assert run(recovered, "search", "configured")["hits"]
+    run(recovered, "index", "--reuse-calendar")
+    assert run(recovered, "search", "revised")["hits"]
     db, = live.rglob("exportcrawl.db")
     with sqlite3.connect(db) as conn:
         conn.execute("update originals set content=?", (b"incorrect synthetic bytes",))

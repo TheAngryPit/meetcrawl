@@ -57,7 +57,7 @@ meetcrawl search "quarterly planning"
 
 Finish syncing and indexing before taking a backup. Pause other writers during backup and restore. Each database is captured separately, including committed WAL data.
 
-Verification checks stored content hashes and matches indexed source IDs, revisions and hashes to the configured archives. If an index points to a different archive, check the paths and rerun `meetcrawl index` before backing up. Keep any archive used with a temporary database override until you have backed it up. A verified snapshot can only recover material already captured locally.
+Verification checks stored content hashes and matches indexed source IDs, revisions and hashes to current or historical records in the configured archives. If an index points to a different archive, check the paths and rerun `meetcrawl index` before backing up. Keep any archive used with a temporary database override until you have backed it up. A verified snapshot can only recover material already captured locally.
 
 ```sh
 meetcrawl sync --source all

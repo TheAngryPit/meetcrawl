@@ -84,16 +84,18 @@ func checkSourceLinks(ctx context.Context, index, name string) error {
 	if _, err = conn.ExecContext(ctx, "attach database ? as idx", u.String()); err != nil {
 		return err
 	}
+	var history bool
+	if err := conn.QueryRowContext(ctx, "select exists(select 1 from main.sqlite_schema where name='artifact_revisions' and type='table')").Scan(&history); err != nil {
+		return err
+	}
+	// A later sync can move an indexed record to history before the next rebuild.
+	const fields = "source_id, source_revision, content_hash, provenance_hash"
+	query := "select " + fields + " from idx.content_sources where source=? except select " + fields + " from main.artifacts"
+	if history {
+		query += " except select " + fields + " from main.artifact_revisions"
+	}
 	var missing bool
-	if err := conn.QueryRowContext(ctx, `
-select exists (
-  select 1 from idx.content_sources s
-  where s.source=? and not exists (
-    select 1 from main.artifacts a
-    where a.source_id=s.source_id and a.source_revision=s.source_revision
-      and a.content_hash=s.content_hash and a.provenance_hash=s.provenance_hash
-  )
-)`, name).Scan(&missing); err != nil {
+	if err := conn.QueryRowContext(ctx, "select exists("+query+")", name).Scan(&missing); err != nil {
 		return err
 	}
 	if missing {

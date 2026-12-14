@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/TheAngryPit/meetcrawl/internal/recovery"
+
 	"github.com/TheAngryPit/meetcrawl/internal/meet/cli"
 )
 
@@ -89,6 +91,26 @@ func TestSyncSkipsAMeetingWithoutATranscript(t *testing.T) {
 			want := "detail: skipped 1 " + c.noun + " without a transcript"
 			if !strings.Contains(out.String(), want) {
 				t.Fatalf("output lacks %q:\n%s", want, out.String())
+			}
+			out.Reset()
+			if err := app.Run(t.Context(), []string{"--json", "status", "--coverage"}); err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				Result recovery.Coverage `json:"result"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, p := range report.Result.Providers {
+				if p.Source == c.source && p.Local != nil {
+					counts := p.Local.LastSync
+					found = counts != nil && counts.Listed == 2 && counts.Captured == 1 && counts.NoTranscript == 1
+				}
+			}
+			if !found {
+				t.Fatalf("missing capture counts for %s: %s", c.source, out.String())
 			}
 			err := sync(false)
 			none := "none of the 1 " + c.noun + " has a transcript"

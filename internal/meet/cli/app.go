@@ -34,7 +34,7 @@ Commands:
   index      Rebuild meetcrawl.db from registered source archives (optional --calendar-fixture or --reuse-calendar;
              per-source archive overrides: --openwhispr-db / --whispcrawl-db, --gmeet-db /
              --gmeetcrawl-db, --export-file-db / --exportcrawl-db)
-  status     Show index status
+  status     Show index status or inspect local source archives with --coverage
   search     Full-text search indexed meeting content (--limit N, default 50)
   metadata   Emit crawlkit.control.v1 manifest (--json)
   mcp        Read-only MCP server on stdio
@@ -83,6 +83,12 @@ func (a App) Run(ctx context.Context, args []string) error {
 	case "index":
 		return a.runIndex(ctx, stdout, flags, cmdArgs)
 	case "status":
+		if len(cmdArgs) == 1 && cmdArgs[0] == "--coverage" {
+			return runCoverage(ctx, stdout, flags)
+		}
+		if len(cmdArgs) != 0 {
+			return reportError(stdout, flags, fmt.Errorf("usage: meetcrawl status [--coverage]"))
+		}
 		return a.runStatus(ctx, stdout, flags)
 	case "search":
 		return a.runSearch(ctx, stdout, flags, cmdArgs)
@@ -269,11 +275,12 @@ const (
 )
 
 type syncAllItem struct {
-	Source    registry.Name `json:"source"`
-	Status    syncAllStatus `json:"status"`
-	Artifacts int           `json:"artifacts,omitempty"`
-	Reason    string        `json:"reason,omitempty"`
-	Detail    string        `json:"detail,omitempty"`
+	Capture   *source.CaptureCounts `json:"capture,omitempty"`
+	Source    registry.Name         `json:"source"`
+	Status    syncAllStatus         `json:"status"`
+	Artifacts int                   `json:"artifacts,omitempty"`
+	Reason    string                `json:"reason,omitempty"`
+	Detail    string                `json:"detail,omitempty"`
 }
 
 // runSyncAll syncs each source that is set up and skips the rest. It fails
@@ -293,7 +300,7 @@ func (a App) runSyncAll(ctx context.Context, w io.Writer, flags GlobalFlags, dep
 			failed++
 			items = append(items, syncAllItem{Source: name, Status: syncAllFailed, Reason: err.Error()})
 		default:
-			items = append(items, syncAllItem{Source: name, Status: syncAllOK, Artifacts: len(outcome.Artifacts), Detail: outcome.Detail})
+			items = append(items, syncAllItem{Source: name, Status: syncAllOK, Capture: outcome.Capture, Artifacts: len(outcome.Artifacts), Detail: outcome.Detail})
 		}
 	}
 	var err error
@@ -329,6 +336,9 @@ func syncPayload(name registry.Name, opts registry.SyncOptions, outcome source.S
 		"code":      outcome.Code,
 		"artifacts": len(outcome.Artifacts),
 		"source":    name,
+	}
+	if outcome.Capture != nil {
+		payload["capture"] = outcome.Capture
 	}
 	if outcome.Detail != "" {
 		payload["detail"] = outcome.Detail

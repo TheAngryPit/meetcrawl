@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/history"
+	"github.com/TheAngryPit/meetcrawl/internal/source"
 	"github.com/openclaw/crawlkit/state"
 	ckstore "github.com/openclaw/crawlkit/store"
 )
@@ -56,16 +57,8 @@ func (s *Store) Close() error {
 	return s.inner.Close()
 }
 
-func (s *Store) ReplaceArtifacts(ctx context.Context, artifacts []StoredArtifact, crawlerVersion string, finishedAt time.Time) error {
+func (s *Store) ReplaceArtifacts(ctx context.Context, artifacts []StoredArtifact, counts source.CaptureCounts, crawlerVersion string, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
-		return history.ReplaceTranscriptArtifacts(ctx, tx, artifacts, crawlerVersion, finishedAt)
+		return history.ReplaceTranscriptArtifacts(ctx, tx, artifacts, counts, crawlerVersion, finishedAt)
 	})
-}
-
-func (s *Store) RecordSyncRun(ctx context.Context, code, detail string, artifactCount int, finishedAt time.Time) error {
-	_, err := s.inner.DB().ExecContext(ctx, `
-insert into sync_runs(code, detail, artifact_count, finished_at)
-values (?, ?, ?, ?)
-`, code, detail, artifactCount, finishedAt.UTC().Format(time.RFC3339Nano))
-	return err
 }

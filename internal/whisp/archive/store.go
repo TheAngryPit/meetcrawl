@@ -68,7 +68,7 @@ func (s *Store) Close() error {
 	return s.inner.Close()
 }
 
-func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []StoredArtifact, originals []history.OriginalRecord, crawlerVersion string, finishedAt time.Time) error {
+func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []StoredArtifact, originals []history.OriginalRecord, counts source.CaptureCounts, crawlerVersion string, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
 		updated := finishedAt.UTC().Format(time.RFC3339Nano)
 		for _, stored := range artifacts {
@@ -103,14 +103,6 @@ func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []St
 		if err := history.InsertOriginals(ctx, tx, originals, updated); err != nil {
 			return err
 		}
-		return nil
+		return history.RecordCapture(ctx, tx, counts, len(artifacts), finishedAt)
 	})
-}
-
-func (s *Store) RecordSyncRun(ctx context.Context, code, detail string, artifactCount int, finishedAt time.Time) error {
-	_, err := s.inner.DB().ExecContext(ctx, `
-insert into sync_runs(code, detail, artifact_count, finished_at)
-values (?, ?, ?, ?)
-`, code, detail, artifactCount, finishedAt.UTC().Format(time.RFC3339Nano))
-	return err
 }

@@ -53,6 +53,16 @@ meetcrawl search "quarterly planning"
 
 `--source all` takes no `--source-db`, `--fixture` or `--source-dir`. It includes export-file only when `source_dir` is set under `[export_file]` in the config.
 
+## Check local coverage
+
+Run `meetcrawl status --coverage` with writers paused. It reads local archives without contacting providers. Use `meetcrawl --json status --coverage` for counts by source, verified bytes, revision counts and link discrepancies. The report stays outside MCP.
+
+- **Records** counts distinct retained source items. One OpenWhispr note or Gemini document can yield several searchable artifacts. **Indexed** counts current artifacts with matching revision, content and provenance in the index.
+- **Originals** counts stored payloads across revisions. An asterisk flags a failed checksum or a current artifact with no matching payload or several candidates for the same source ID and revision. Multiple candidates can be valid timing edits.
+- **Last sync** shows captured records divided by listed records within the adapter’s configured scope. Skips are reported separately. Prior records survive partial listings. A successful listing cannot establish how many items the provider withheld. Failed attempts leave the last successful counts unchanged.
+
+A dash or JSON `null` means the evidence is unavailable. Older archives lack some counters. A busy database has a pending journal or changed during inspection. Retry after writers close. Rebuild stale links with `meetcrawl index` after checking the configured paths.
+
 ## Back up and recover locally
 
 Finish syncing and indexing before taking a backup. Pause other writers during backup and restore. Each database is captured separately, including committed WAL data.

@@ -78,7 +78,8 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 			IngestFlags:     row.IngestFlags,
 		})
 	}
-	outcome := source.SyncOutcome{Code: source.OutcomeOK, Artifacts: artifacts}
+	counts := source.CaptureCounts{Listed: len(driveRows), Captured: len(driveRows)}
+	outcome := source.SyncOutcome{Capture: &counts, Code: source.OutcomeOK, Artifacts: artifacts}
 	if err := outcome.Validate(); err != nil {
 		return Result{}, err
 	}
@@ -103,13 +104,7 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 			Bytes:       d.OriginalBytes,
 		})
 	}
-	if err := archiveStore.ReplaceArtifactsAndOriginals(ctx, stored, originals, version, finishedAt); err != nil {
-		return Result{}, err
-	}
-	if err := archiveStore.ReplaceDriveFiles(ctx, driveFiles, finishedAt); err != nil {
-		return Result{}, err
-	}
-	if err := archiveStore.RecordSyncRun(ctx, string(source.OutcomeOK), "", len(artifacts), finishedAt); err != nil {
+	if err := archiveStore.ReplaceArtifactsAndOriginals(ctx, stored, originals, driveFiles, counts, version, finishedAt); err != nil {
 		return Result{}, err
 	}
 

@@ -43,15 +43,17 @@ func BuildFromManifest(dir string, manifest fixture.Manifest, privacy source.Pri
 	return buildRows(refs, privacy, crawlerVersion)
 }
 
-func BuildFromSourceDir(dir string, privacy source.PrivacyClass, crawlerVersion string) ([]StoredRow, error) {
+func BuildFromSourceDir(dir string, privacy source.PrivacyClass, crawlerVersion string) ([]StoredRow, int, error) {
 	dir = filepath.Clean(dir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("read source dir: %w", err)
+		return nil, 0, fmt.Errorf("read source dir: %w", err)
 	}
 	var refs []FileRef
+	unsupported := 0
 	for _, ent := range entries {
-		if ent.IsDir() {
+		if ent.IsDir() || !ent.Type().IsRegular() {
+			unsupported++
 			continue
 		}
 		name := ent.Name()
@@ -60,11 +62,12 @@ func BuildFromSourceDir(dir string, privacy source.PrivacyClass, crawlerVersion 
 		}
 		path := filepath.Join(dir, name)
 		if _, err := parse.FormatFromPath(path); err != nil {
+			unsupported++
 			continue
 		}
 		info, err := ent.Info()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		id := sourceIDForPath(name)
 		refs = append(refs, FileRef{
@@ -74,9 +77,10 @@ func BuildFromSourceDir(dir string, privacy source.PrivacyClass, crawlerVersion 
 		})
 	}
 	if len(refs) == 0 {
-		return nil, fmt.Errorf("no supported export files found in source dir")
+		return nil, 0, fmt.Errorf("no supported export files found in source dir")
 	}
-	return buildRows(refs, privacy, crawlerVersion)
+	rows, err := buildRows(refs, privacy, crawlerVersion)
+	return rows, unsupported, err
 }
 
 func buildRows(refs []FileRef, privacy source.PrivacyClass, crawlerVersion string) ([]StoredRow, error) {

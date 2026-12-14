@@ -84,7 +84,8 @@ func Run(ctx context.Context, cfg fconfig.Config, opts Options) (Result, error) 
 	for _, row := range stored {
 		artifacts = append(artifacts, row.Artifact)
 	}
-	outcome := source.SyncOutcome{Code: source.OutcomeOK, Artifacts: artifacts, Detail: source.SkippedDetail(skipped, "meetings")}
+	counts := source.CaptureCounts{Listed: len(stored) + skipped, Captured: len(stored), NoTranscript: skipped}
+	outcome := source.SyncOutcome{Capture: &counts, Code: source.OutcomeOK, Artifacts: artifacts, Detail: source.SkippedDetail(skipped, "meetings")}
 	if err := outcome.Validate(); err != nil {
 		return Result{}, err
 	}
@@ -95,10 +96,7 @@ func Run(ctx context.Context, cfg fconfig.Config, opts Options) (Result, error) 
 		return Result{}, err
 	}
 	defer archiveStore.Close()
-	if err := archiveStore.ReplaceArtifacts(ctx, stored, version, finishedAt); err != nil {
-		return Result{}, err
-	}
-	if err := archiveStore.RecordSyncRun(ctx, string(outcome.Code), "", len(artifacts), finishedAt); err != nil {
+	if err := archiveStore.ReplaceArtifacts(ctx, stored, counts, version, finishedAt); err != nil {
 		return Result{}, err
 	}
 

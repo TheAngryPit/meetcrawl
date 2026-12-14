@@ -95,10 +95,14 @@ func Run(ctx context.Context, cfg wconfig.Config, opts Options) (Result, error) 
 	var artifacts []source.Artifact
 	var stored []archive.StoredArtifact
 	var originals []history.OriginalRecord
+	empty := 0
 	for _, note := range notes {
 		noteArtifacts, err := wsource.ArtifactsForNote(note, version)
 		if err != nil {
 			return Result{}, err
+		}
+		if len(noteArtifacts) == 0 {
+			empty++
 		}
 		for _, artifact := range noteArtifacts {
 			artifacts = append(artifacts, artifact)
@@ -143,7 +147,8 @@ func Run(ctx context.Context, cfg wconfig.Config, opts Options) (Result, error) 
 	if len(artifacts) == 0 {
 		return Result{}, fmt.Errorf("no meeting artifacts found in source (note_type=meeting)")
 	}
-	outcome := source.SyncOutcome{Code: source.OutcomeOK, Artifacts: artifacts}
+	counts := source.CaptureCounts{Listed: len(notes), Captured: len(notes) - empty, Empty: empty}
+	outcome := source.SyncOutcome{Capture: &counts, Code: source.OutcomeOK, Artifacts: artifacts}
 	if err := outcome.Validate(); err != nil {
 		return Result{}, err
 	}
@@ -153,10 +158,7 @@ func Run(ctx context.Context, cfg wconfig.Config, opts Options) (Result, error) 
 		return Result{}, err
 	}
 	defer archiveStore.Close()
-	if err := archiveStore.ReplaceArtifactsAndOriginals(ctx, stored, originals, version, finishedAt); err != nil {
-		return Result{}, err
-	}
-	if err := archiveStore.RecordSyncRun(ctx, string(source.OutcomeOK), "", len(artifacts), finishedAt); err != nil {
+	if err := archiveStore.ReplaceArtifactsAndOriginals(ctx, stored, originals, counts, version, finishedAt); err != nil {
 		return Result{}, err
 	}
 

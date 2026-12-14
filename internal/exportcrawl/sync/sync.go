@@ -62,6 +62,7 @@ func Run(ctx context.Context, cfg econfig.Config, opts Options) (Result, error) 
 	}
 
 	var rows []ingest.StoredRow
+	var unsupported int
 	switch {
 	case fixtureDir != "":
 		manifest, err := fixture.LoadManifest(fixtureDir)
@@ -84,7 +85,7 @@ func Run(ctx context.Context, cfg econfig.Config, opts Options) (Result, error) 
 		if version == "" {
 			version = "exportcrawl-dev"
 		}
-		rows, err = ingest.BuildFromSourceDir(sourceDir, privacy, version)
+		rows, unsupported, err = ingest.BuildFromSourceDir(sourceDir, privacy, version)
 		if err != nil {
 			return failSchema(sourceDir, err)
 		}
@@ -110,7 +111,8 @@ func Run(ctx context.Context, cfg econfig.Config, opts Options) (Result, error) 
 			Bytes:       row.OriginalBytes,
 		})
 	}
-	outcome := source.SyncOutcome{Code: source.OutcomeOK, Artifacts: artifacts}
+	counts := source.CaptureCounts{Listed: len(stored) + unsupported, Captured: len(stored), Unsupported: unsupported}
+	outcome := source.SyncOutcome{Capture: &counts, Code: source.OutcomeOK, Artifacts: artifacts}
 	if err := outcome.Validate(); err != nil {
 		return Result{}, err
 	}
@@ -121,10 +123,7 @@ func Run(ctx context.Context, cfg econfig.Config, opts Options) (Result, error) 
 		return Result{}, err
 	}
 	defer archiveStore.Close()
-	if err := archiveStore.ReplaceArtifactsAndOriginals(ctx, stored, originals, version, finishedAt); err != nil {
-		return Result{}, err
-	}
-	if err := archiveStore.RecordSyncRun(ctx, string(source.OutcomeOK), "", len(artifacts), finishedAt); err != nil {
+	if err := archiveStore.ReplaceArtifactsAndOriginals(ctx, stored, originals, counts, version, finishedAt); err != nil {
 		return Result{}, err
 	}
 

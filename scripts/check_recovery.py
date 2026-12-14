@@ -74,10 +74,25 @@ def check(root):
     assert run(root / "older", "search", "cobalt")["hits"]
 
 
+def coverage(home):
+    def tree():
+        return {p.relative_to(home): hashlib.sha256(p.read_bytes()).digest()
+                for p in home.rglob("*") if p.is_file()}
+
+    before = tree()
+    report = run(home, "status", "--coverage")
+    assert before == tree(), "coverage modified the archive"
+    encoded = json.dumps(report)
+    for marker in (str(home), "synthetic-grain-001", "standup", "cal-synthetic"):
+        assert marker not in encoded
+    return {p["source"]: p for p in report["providers"]}
+
+
 def check_all_sources(root):
     live, fresh = root / "all", root / "offline"
     fixtures = Path(__file__).resolve().parents[1] / "testdata" / "fixtures"
     run(live, "init")
+    assert all(p["local"] is None for p in coverage(live).values())
     run(live, "sync", "--source", "openwhispr", "--source-db",
         str(fixtures / "openwhispr/supported/transcriptions.db"))
     for source in ("gmeet", "export-file", "grain", "granola", "fireflies",
@@ -87,6 +102,16 @@ def check_all_sources(root):
     run(live, "index", "--calendar-fixture", str(fixtures / "calendar/synthetic"))
     info = run(live, "backup")
     run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
+    report = coverage(live)
+    assert len(report) == 11 and report == coverage(fresh)
+    assert sum(p["local"]["artifacts"] for p in report.values()) == 18
+    assert sum(p["local"]["originals"]["rows"] for p in report.values()) == 17
+    for name, row in report.items():
+        local = row["local"]
+        assert local["records"] == {"openwhispr": 1, "gmeet": 2, "export-file": 4}.get(name, 1)
+        assert local["records"] == local["last_sync"]["listed"] == local["last_sync"]["captured"]
+        assert row["index"]["matched"] == local["artifacts"] and not row["index"]["stale"]
+        assert not local["originals"]["invalid"] and not local["originals"]["missing"]
     databases = list(live.rglob("*.db"))
     assert len(databases) == 13
     for db in databases:
@@ -122,6 +147,7 @@ def check_segment_edits(root):
     run(live, "index")
     info = run(live, "backup")
     run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
+    assert coverage(fresh)["grain"]["local"]["originals"]["ambiguous"] == 1
     db, = fresh.rglob("graincrawl.db")
     with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
         payloads = conn.execute("select content from originals").fetchall()
@@ -153,6 +179,7 @@ def check_inconsistent_sources(root):
     # A sync after indexing legitimately moves the indexed version to history.
     (live / "input/same.txt").write_text("Synthetic revised")
     run(live, "sync", "--source", "export-file", "--source-dir", str(live / "input"))
+    assert coverage(live)["export-file"]["index"]["stale"] == 1
     good = run(live, "backup")
     recovered = root / "recovered"
     run(recovered, "restore", "--repo", good["repo"], "--key", good["key"])
@@ -162,12 +189,37 @@ def check_inconsistent_sources(root):
     db, = live.rglob("exportcrawl.db")
     with sqlite3.connect(db) as conn:
         conn.execute("update originals set content=?", (b"incorrect synthetic bytes",))
+    conn.close()
     run(live, "backup", fail=True)
+    assert coverage(live)["export-file"]["local"]["originals"]["invalid"] == 2
     assert run(live, "backup", "list") == [good["snapshot"]]
     run(live, "backup", "verify")
 
 
+def check_linked_export(root):
+    source = root / "linked-exports"
+    source.mkdir()
+    target = root / "synthetic.txt"
+    target.write_bytes(b"Synthetic linked notes.\n")
+    link = source / "notes.txt"
+    link.symlink_to(target)
+    os.utime(target, (1700000000, 1700000000))
+    os.utime(link, (1750000000, 1750000000), follow_symlinks=False)
+    (source / "nested").mkdir()
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(source / "pipe.txt")
+        (source / "linked-pipe.txt").symlink_to("pipe.txt")
+    home = root / "linked-home"
+    run(home, "sync", "--source", "export-file", "--source-dir", str(source))
+    local = coverage(home)["export-file"]["local"]
+    assert local["last_sync"]["listed"] == len(list(source.iterdir()))
+    assert local["last_sync"]["captured"] == 1
+    assert local["originals"]["verified_bytes"] == len(target.read_bytes())
+    assert rows(home, "exportcrawl.db", "originals")[0][1] == "2025-06-15T15:06:40Z"
+
+
 with tempfile.TemporaryDirectory() as work:
+    check_linked_export(Path(work))
     check_inconsistent_sources(Path(work))
     check(Path(work))
     check_segment_edits(Path(work))

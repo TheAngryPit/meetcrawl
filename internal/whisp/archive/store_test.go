@@ -25,14 +25,14 @@ func TestReplaceArtifactsKeepsMissingRowsAndRecordsChangedRevisionOnce(t *testin
 		{Artifact: testArtifact("note-a", "rev-1", "synthetic cobalt meeting")},
 		{Artifact: testArtifact("note-b", "rev-1", "synthetic umber meeting")},
 	}
-	if err := store.ReplaceArtifactsAndOriginals(ctx, initial, nil, "test", finished); err != nil {
+	if err := store.ReplaceArtifactsAndOriginals(ctx, initial, nil, source.CaptureCounts{Listed: 2, Captured: 2}, "test", finished); err != nil {
 		t.Fatal(err)
 	}
 	edit := []StoredArtifact{{Artifact: testArtifact("note-a", "rev-2", "synthetic orchid meeting")}}
-	if err := store.ReplaceArtifactsAndOriginals(ctx, edit, nil, "test", finished.Add(time.Minute)); err != nil {
+	if err := store.ReplaceArtifactsAndOriginals(ctx, edit, nil, source.CaptureCounts{Listed: 1, Captured: 1}, "test", finished.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ReplaceArtifactsAndOriginals(ctx, edit, nil, "test", finished.Add(2*time.Minute)); err != nil {
+	if err := store.ReplaceArtifactsAndOriginals(ctx, edit, nil, source.CaptureCounts{Listed: 1, Captured: 1}, "test", finished.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", path)
@@ -73,7 +73,7 @@ func TestReplaceArtifactsAndOriginalsRollsBackTogether(t *testing.T) {
 	finished := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 	artifact := StoredArtifact{Artifact: testArtifact("note-a", "rev-1", "synthetic orchid meeting")}
 	invalid := history.OriginalRecord{SourceID: "note-a:transcript", Revision: "rev-1", ContentType: "text/plain"}
-	if err := store.ReplaceArtifactsAndOriginals(ctx, []StoredArtifact{artifact}, []history.OriginalRecord{invalid}, "test", finished); err == nil {
+	if err := store.ReplaceArtifactsAndOriginals(ctx, []StoredArtifact{artifact}, []history.OriginalRecord{invalid}, source.CaptureCounts{Listed: 1, Captured: 1}, "test", finished); err == nil {
 		t.Fatal("ReplaceArtifactsAndOriginals() succeeded with an empty original")
 	}
 

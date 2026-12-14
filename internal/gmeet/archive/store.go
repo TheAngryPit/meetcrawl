@@ -69,7 +69,7 @@ func (s *Store) Close() error {
 	return s.inner.Close()
 }
 
-func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []StoredArtifact, originals []history.OriginalRecord, crawlerVersion string, finishedAt time.Time) error {
+func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []StoredArtifact, originals []history.OriginalRecord, files []DriveFileRecord, counts source.CaptureCounts, crawlerVersion string, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
 		updated := finishedAt.UTC().Format(time.RFC3339Nano)
 		for _, stored := range artifacts {
@@ -101,10 +101,13 @@ func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []St
 				return err
 			}
 		}
+		if err := recordDriveFiles(ctx, tx, files, finishedAt); err != nil {
+			return err
+		}
 		if err := history.InsertOriginals(ctx, tx, originals, updated); err != nil {
 			return err
 		}
-		return nil
+		return history.RecordCapture(ctx, tx, counts, len(artifacts), finishedAt)
 	})
 }
 
@@ -114,12 +117,11 @@ type DriveFileRecord struct {
 	ModifiedTime string
 }
 
-func (s *Store) ReplaceDriveFiles(ctx context.Context, files []DriveFileRecord, finishedAt time.Time) error {
-	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
-		if len(files) == 0 {
-			return nil
-		}
-		stmt, err := tx.PrepareContext(ctx, `
+func recordDriveFiles(ctx context.Context, tx *sql.Tx, files []DriveFileRecord, finishedAt time.Time) error {
+	if len(files) == 0 {
+		return nil
+	}
+	stmt, err := tx.PrepareContext(ctx, `
 insert into drive_files(file_id, revision_id, modified_time, updated_at)
 values (?, ?, ?, ?)
 on conflict(file_id) do update set
@@ -129,24 +131,15 @@ on conflict(file_id) do update set
 where drive_files.revision_id is not excluded.revision_id
    or drive_files.modified_time is not excluded.modified_time
 `)
-		if err != nil {
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	updated := finishedAt.UTC().Format(time.RFC3339Nano)
+	for _, f := range files {
+		if _, err := stmt.ExecContext(ctx, f.FileID, f.RevisionID, f.ModifiedTime, updated); err != nil {
 			return err
 		}
-		defer stmt.Close()
-		updated := finishedAt.UTC().Format(time.RFC3339Nano)
-		for _, f := range files {
-			if _, err := stmt.ExecContext(ctx, f.FileID, f.RevisionID, f.ModifiedTime, updated); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func (s *Store) RecordSyncRun(ctx context.Context, code, detail string, artifactCount int, finishedAt time.Time) error {
-	_, err := s.inner.DB().ExecContext(ctx, `
-insert into sync_runs(code, detail, artifact_count, finished_at)
-values (?, ?, ?, ?)
-`, code, detail, artifactCount, finishedAt.UTC().Format(time.RFC3339Nano))
-	return err
+	}
+	return nil
 }

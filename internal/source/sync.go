@@ -24,6 +24,7 @@ func (o OutcomeCode) validate() error {
 
 // SyncOutcome summarizes one sync run. Artifacts are empty when the source layout is rejected.
 type SyncOutcome struct {
+	Capture   *CaptureCounts
 	Code      OutcomeCode
 	Detail    string
 	Artifacts []Artifact

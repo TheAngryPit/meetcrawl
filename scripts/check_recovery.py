@@ -23,7 +23,7 @@ def run(home, *args, fail=False):
 def rows(home, db, table):
     path, = home.rglob(db)
     with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as conn:
-        return conn.execute(f"select * from {table} order by 1, 2").fetchall()
+        return sorted(conn.execute(f"select * from {table}").fetchall(), key=repr)
 
 
 def check(root):
@@ -72,6 +72,35 @@ def check(root):
     assert run(root / "older", "search", "cobalt")["hits"]
 
 
+def check_all_sources(root):
+    live, fresh = root / "all", root / "offline"
+    fixtures = Path(__file__).resolve().parents[1] / "testdata" / "fixtures"
+    run(live, "init")
+    run(live, "sync", "--source", "openwhispr", "--source-db",
+        str(fixtures / "openwhispr/supported/transcriptions.db"))
+    for source in ("gmeet", "export-file", "grain", "granola", "fireflies",
+                   "fathom", "krisp", "circleback", "tldv", "pocket"):
+        folder = "gdrive" if source == "gmeet" else source
+        run(live, "sync", "--source", source, "--fixture", str(fixtures / folder / "supported"))
+    run(live, "index", "--calendar-fixture", str(fixtures / "calendar/synthetic"))
+    info = run(live, "backup")
+    run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
+    databases = list(live.rglob("*.db"))
+    assert len(databases) == 13
+    for db in databases:
+        if db.name == "meetcrawl.db":
+            continue
+        tables = ["read_log"] if db.name == "reads.db" else ["artifacts", "artifact_revisions"]
+        if db.name in ("gmeetcrawl.db", "exportcrawl.db"):
+            tables.append("originals")
+        for table in tables:
+            assert rows(fresh, db.name, table) == rows(live, db.name, table)
+    run(fresh, "index", "--reuse-calendar")
+    for table in ("meetings", "meeting_contents", "content_sources", "meeting_fidelities"):
+        assert rows(fresh, "meetcrawl.db", table) == rows(live, "meetcrawl.db", table)
+
+
 with tempfile.TemporaryDirectory() as work:
     check(Path(work))
+    check_all_sources(Path(work))
 print("Encrypted recovery, revision history and corruption checks passed")

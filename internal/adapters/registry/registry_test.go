@@ -214,7 +214,7 @@ func emptyArchive(t *testing.T, path string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ReplaceArtifacts(context.Background(), nil, "test", time.Now().UTC()); err != nil {
+	if err := store.ReplaceArtifactsAndOriginals(context.Background(), nil, nil, "test", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	_ = store.Close()
@@ -246,7 +246,7 @@ func seedSyntheticArchive(t *testing.T, path string, kind source.Kind, marker st
 	if err := artifact.Validate(); err != nil {
 		return err
 	}
-	return store.ReplaceArtifacts(context.Background(), []warchive.StoredArtifact{{Artifact: artifact}}, "registry-test", time.Now().UTC())
+	return store.ReplaceArtifactsAndOriginals(context.Background(), []warchive.StoredArtifact{{Artifact: artifact}}, nil, "registry-test", time.Now().UTC())
 }
 
 func toolText(res *sdkmcp.CallToolResult) string {

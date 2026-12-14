@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/krisp/api"
 	"github.com/TheAngryPit/meetcrawl/internal/krisp/archive"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
@@ -52,6 +53,10 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 		if revision == "" {
 			revision = api.RevisionFromSummary(meeting.Summary)
 		}
+		original, err := history.TranscriptOriginal(meetingID, revision, items)
+		if err != nil {
+			return nil, 0, err
+		}
 		artifact := source.Artifact{
 			Identity: source.Identity{
 				Kind:     source.KindKrisp,
@@ -63,7 +68,10 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			NormalizedText: text,
 			Window:         source.Window{Start: start, End: end},
 		}
-		out = append(out, archive.StoredArtifact{Artifact: artifact})
+		out = append(out, archive.StoredArtifact{
+			Artifact:  artifact,
+			Originals: []history.OriginalRecord{original},
+		})
 	}
 	if len(out) == 0 {
 		return nil, 0, fmt.Errorf("none of the %d meetings has a transcript", len(meetings))

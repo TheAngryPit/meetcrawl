@@ -8,6 +8,7 @@ import (
 
 	"github.com/TheAngryPit/meetcrawl/internal/grain/api"
 	"github.com/TheAngryPit/meetcrawl/internal/grain/archive"
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
@@ -48,6 +49,10 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			revision = summary.Start.UTC().Format(time.RFC3339Nano)
 		}
 		window := source.Window{Start: summary.Start, End: summary.End}
+		original, err := history.TranscriptOriginal(rec.ID, revision, segments)
+		if err != nil {
+			return nil, 0, err
+		}
 		artifact := source.Artifact{
 			Identity: source.Identity{
 				Kind:     source.KindGrain,
@@ -62,6 +67,7 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 		calendarID := api.ICalUID(rec)
 		out = append(out, archive.StoredArtifact{
 			Artifact:        artifact,
+			Originals:       []history.OriginalRecord{original},
 			CalendarEventID: calendarID,
 		})
 	}

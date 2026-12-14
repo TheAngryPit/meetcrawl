@@ -7,6 +7,7 @@ import (
 
 	"github.com/TheAngryPit/meetcrawl/internal/granola/api"
 	"github.com/TheAngryPit/meetcrawl/internal/granola/archive"
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
@@ -60,6 +61,10 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			revision = note.CreatedAt
 		}
 		window := source.Window{Start: start, End: end}
+		original, err := history.TranscriptOriginal(note.ID, revision, items)
+		if err != nil {
+			return nil, 0, err
+		}
 		artifact := source.Artifact{
 			Identity: source.Identity{
 				Kind:     source.KindGranola,
@@ -73,6 +78,7 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 		}
 		out = append(out, archive.StoredArtifact{
 			Artifact:        artifact,
+			Originals:       []history.OriginalRecord{original},
 			CalendarEventID: summary.CalendarEventID,
 		})
 	}

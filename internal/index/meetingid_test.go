@@ -158,6 +158,75 @@ func TestMatchedOverlappingScheduledOccurrencesRemainSeparate(t *testing.T) {
 	}
 }
 
+func TestOriginalStartKeepsRecurringOccurrenceIdentityAcrossReschedule(t *testing.T) {
+	t.Parallel()
+	uid := "cal-synthetic-recurring"
+	original := time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC)
+	oldSlot := original
+	newSlot := time.Date(2026, 1, 16, 16, 30, 0, 0, time.UTC)
+	otherOriginal := original.AddDate(0, 0, 7)
+	rows := []crawler.Row{
+		{SourceID: "recording-rescheduled", Scheduled: &calendar.Event{ICalUID: uid, Start: oldSlot, OriginalStart: original}},
+		{SourceID: "recording-rescheduled", Scheduled: &calendar.Event{ICalUID: uid, Start: newSlot, OriginalStart: original}},
+		{SourceID: "next-week", Scheduled: &calendar.Event{ICalUID: uid, Start: newSlot, OriginalStart: otherOriginal}},
+	}
+	ids, err := index.AssignMeetingIDs(rows)
+	if err != nil {
+		t.Fatalf("AssignMeetingIDs() = %v", err)
+	}
+	if ids[0] != ids[1] {
+		t.Errorf("rescheduling changed anchored meeting ID: old=%q new=%q", ids[0], ids[1])
+	}
+	if ids[1] == ids[2] {
+		t.Errorf("distinct recurrences moved onto one slot share meeting ID %q", ids[1])
+	}
+	legacy, err := index.AssignMeetingIDs([]crawler.Row{{SourceID: "legacy", Scheduled: &calendar.Event{ICalUID: uid, Start: original}}})
+	if err != nil {
+		t.Fatalf("legacy AssignMeetingIDs() = %v", err)
+	}
+	if ids[0] == legacy[0] {
+		t.Errorf("anchored occurrence reused legacy permission ID %q", ids[0])
+	}
+}
+
+func TestUnanchoredRowJoinsUniqueOriginalAnchorButNotAmbiguousAnchors(t *testing.T) {
+	t.Parallel()
+	uid := "cal-synthetic-anchor-mix"
+	slot := time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC)
+	firstOriginal := slot.AddDate(0, 0, -7)
+	secondOriginal := slot.AddDate(0, 0, -14)
+	anchored := crawler.Row{CalendarICal: uid, WindowStart: slot, WindowEnd: slot.Add(time.Hour), Scheduled: &calendar.Event{ICalUID: uid, Start: slot, End: slot.Add(time.Hour), OriginalStart: firstOriginal}}
+	unanchored := crawler.Row{CalendarICal: uid, WindowStart: slot.Add(30 * time.Minute), WindowEnd: slot.Add(50 * time.Minute)}
+	ids, err := index.AssignMeetingIDs([]crawler.Row{anchored, unanchored})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids[0] != ids[1] {
+		t.Fatalf("unanchored row did not join the unique matching anchor: %q != %q", ids[0], ids[1])
+	}
+	explicitlyScheduledElsewhere := crawler.Row{CalendarICal: uid, Scheduled: &calendar.Event{ICalUID: uid, Start: slot.Add(30 * time.Minute), End: slot.Add(90 * time.Minute)}}
+	ids, err = index.AssignMeetingIDs([]crawler.Row{anchored, explicitlyScheduledElsewhere})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids[0] == ids[1] {
+		t.Fatalf("explicitly scheduled different slot was folded into anchor %q", ids[0])
+	}
+
+	other := anchored
+	other.Scheduled = &calendar.Event{ICalUID: uid, Start: slot, End: slot.Add(time.Hour), OriginalStart: secondOriginal}
+	ids, err = index.AssignMeetingIDs([]crawler.Row{anchored, other, unanchored})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids[0] == ids[1] {
+		t.Fatalf("distinct anchors at the same schedule slot collapsed into %q", ids[0])
+	}
+	if ids[2] == ids[0] || ids[2] == ids[1] {
+		t.Errorf("ambiguous unanchored row was assigned to an anchor: %q, %q, %q", ids[0], ids[1], ids[2])
+	}
+}
+
 func TestGeminiDocumentTabsShareNotesMeetingID(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)
@@ -196,5 +265,21 @@ func TestMissingCalendarEndUsesStrictTwoHourFallback(t *testing.T) {
 	}
 	if !strings.HasPrefix(ids[2], "adhoc:") {
 		t.Errorf("past calendar window got meeting ID %q, want adhoc", ids[2])
+	}
+}
+
+func TestTimeOnlyHintDoesNotPickAnArbitraryMovedOccurrence(t *testing.T) {
+	slot := time.Date(2026, 1, 15, 14, 0, 0, 0, time.UTC)
+	first := crawler.Row{Scheduled: &calendar.Event{ICalUID: "synthetic-series", Start: slot, OriginalStart: slot.AddDate(0, 0, -7)}}
+	second := crawler.Row{Scheduled: &calendar.Event{ICalUID: "synthetic-series", Start: slot, OriginalStart: slot.AddDate(0, 0, -14)}}
+	hint := crawler.Row{WindowStart: slot.Add(time.Minute)}
+	for _, rows := range [][]crawler.Row{{first, second, hint}, {second, first, hint}} {
+		ids, err := index.AssignMeetingIDs(rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ids[2] == ids[0] || ids[2] == ids[1] {
+			t.Fatal("time alone selected an ambiguous occurrence")
+		}
 	}
 }

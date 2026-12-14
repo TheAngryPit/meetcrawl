@@ -7,6 +7,7 @@ type Event struct {
 	ID                string
 	ICalUID           string
 	Start             time.Time
+	OriginalStart     time.Time
 	End               time.Time
 	AttendeeCount     int
 	AttachmentFileIDs []string

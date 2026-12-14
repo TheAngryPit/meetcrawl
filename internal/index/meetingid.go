@@ -18,12 +18,37 @@ import (
 func AssignMeetingIDs(rows []crawler.Row) (map[int]string, error) {
 	events, starts := collectCalendarEvents(rows)
 	ids := make(map[int]string, len(rows))
+	// Resolve hints and time-only matches exactly as before. Promote the group
+	// only when all known original starts agree on a single occurrence.
+	anchors := make(map[string]string)
 	for i, row := range rows {
-		id, err := meetingIDForRow(row, starts[i], events)
+		slot, err := meetingIDForRow(row, starts[i], events)
 		if err != nil {
 			return nil, err
 		}
+		ids[i] = slot
+		ev := row.Occurrence()
+		if ev.OriginalStart.IsZero() {
+			continue
+		}
+		uid := strings.TrimSpace(ev.ICalUID)
+		if uid == "" || ev.Start.IsZero() {
+			return nil, fmt.Errorf("index: original start requires iCalUID and scheduled start")
+		}
+		payload := "calendar-occurrence-original-v1|" + uid + "|" + ev.OriginalStart.UTC().Format(time.RFC3339)
+		sum := sha256.Sum256([]byte(payload))
+		id := hex.EncodeToString(sum[:])
 		ids[i] = id
+		if prior, ok := anchors[slot]; ok && prior != id {
+			anchors[slot] = "" // Multiple occurrences moved to this slot.
+		} else {
+			anchors[slot] = id
+		}
+	}
+	for i, slot := range ids {
+		if id := anchors[slot]; id != "" && rows[i].Occurrence().OriginalStart.IsZero() {
+			ids[i] = id
+		}
 	}
 	return ids, nil
 }

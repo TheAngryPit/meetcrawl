@@ -72,6 +72,7 @@ func fromAPI(raw []api.CalendarEvent) []calendar.Event {
 			ID:                ev.ID,
 			ICalUID:           ev.ICalUID,
 			Start:             ev.Start,
+			OriginalStart:     ev.OriginalStart,
 			End:               ev.End,
 			AttendeeCount:     ev.AttendeeCount,
 			AttachmentFileIDs: append([]string(nil), ev.AttachmentIDs...),

@@ -83,6 +83,14 @@ Run sync again after upgrading to capture material that is still available. Earl
 
 Provider accounts, OAuth files, external attachment links’ targets, source application databases and unsynced material are outside the backup. Use only trusted backups and protect both live databases and original documents as private data.
 
+## Rescheduled recurring meetings
+
+When Calendar supplies `originalStartTime`, meetcrawl keeps the occurrence ID across schedule changes and stores the updated start separately. On the first rebuild with this field, affected meetings get new IDs. Review them with `meetcrawl search` before updating `[mcp] restricted_allowlist`. Changes to a restricted occurrence’s recordings, revisions or indexed source metadata also require approval of the new ID.
+
+If two occurrences share a scheduled start and the recording matches both equally, indexing stops and keeps the previous index. Resolve the conflicting calendar entries before rebuilding.
+
+After restoring a backup, use `meetcrawl index --reuse-calendar` to keep saved occurrence times for unchanged sources. Older backups and events without an original start still use the scheduled time until Calendar provides the original.
+
 ## Upgrading from v0.1.4 or earlier
 
 1. Stop the MCP server and review `[mcp] restricted_allowlist` before rebuilding. Set it to `[]` if you want to review access from scratch.

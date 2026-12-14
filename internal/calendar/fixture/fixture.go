@@ -19,13 +19,19 @@ type eventsFile struct {
 }
 
 type eventRecord struct {
-	ID                string   `json:"id"`
-	ICalUID           string   `json:"iCalUID"`
-	Start             string   `json:"start"`
-	End               string   `json:"end"`
-	AttendeeCount     int      `json:"attendeeCount"`
-	AttachmentFileIDs []string `json:"attachmentFileIds,omitempty"`
-	HangoutLink       string   `json:"hangoutLink,omitempty"`
+	ID                string     `json:"id"`
+	ICalUID           string     `json:"iCalUID"`
+	Start             string     `json:"start"`
+	OriginalStartTime *eventTime `json:"originalStartTime"`
+	End               string     `json:"end"`
+	AttendeeCount     int        `json:"attendeeCount"`
+	AttachmentFileIDs []string   `json:"attachmentFileIds,omitempty"`
+	HangoutLink       string     `json:"hangoutLink,omitempty"`
+}
+
+type eventTime struct {
+	DateTime string `json:"dateTime"`
+	Date     string `json:"date"`
 }
 
 type gmeetManifest struct {
@@ -83,10 +89,22 @@ func parseRecords(records []eventRecord) ([]calendar.Event, error) {
 				return nil, fmt.Errorf("calendar event %q end: %w", rec.ID, err)
 			}
 		}
+		var original time.Time
+		if rec.OriginalStartTime != nil {
+			originalStart := rec.OriginalStartTime.DateTime
+			if originalStart == "" {
+				originalStart = rec.OriginalStartTime.Date
+			}
+			original, err = parseEventTime(originalStart)
+			if err != nil {
+				return nil, fmt.Errorf("calendar event %q originalStartTime: %w", rec.ID, err)
+			}
+		}
 		out = append(out, calendar.Event{
 			ID:                rec.ID,
 			ICalUID:           rec.ICalUID,
 			Start:             start.UTC(),
+			OriginalStart:     original,
 			End:               end.UTC(),
 			AttendeeCount:     rec.AttendeeCount,
 			AttachmentFileIDs: append([]string(nil), rec.AttachmentFileIDs...),
@@ -94,4 +112,14 @@ func parseRecords(records []eventRecord) ([]calendar.Event, error) {
 		})
 	}
 	return out, nil
+}
+
+func parseEventTime(raw string) (time.Time, error) {
+	if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+		return ts.UTC(), nil
+	}
+	if ts, err := time.Parse("2006-01-02", raw); err == nil {
+		return ts.UTC(), nil
+	}
+	return time.Time{}, fmt.Errorf("invalid dateTime or date %q", raw)
 }

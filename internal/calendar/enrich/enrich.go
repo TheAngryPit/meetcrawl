@@ -6,8 +6,13 @@ import (
 )
 
 // ApplyRows refreshes the schedule without changing what the source recorded.
-func ApplyRows(rows []crawler.Row, events []calendar.Event) {
+func ApplyRows(rows []crawler.Row, events []calendar.Event) error {
 	for i, row := range rows {
-		rows[i].Scheduled = MatchEvent(row, events)
+		event, err := matchEvent(row, events)
+		if err != nil {
+			return err
+		}
+		rows[i].Scheduled = event
 	}
+	return nil
 }

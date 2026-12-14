@@ -2,6 +2,7 @@ package sync_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/gmeet/fixture"
 	"github.com/TheAngryPit/meetcrawl/internal/gmeet/sync"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
+	_ "modernc.org/sqlite"
 )
 
 func TestSyncGeminiExportFormats(t *testing.T) {
@@ -168,6 +170,28 @@ func TestSyncSupportedFixture(t *testing.T) {
 	after := dirSHA256(t, fixtureDir)
 	if before != after {
 		t.Fatal("fixture dir hash changed after sync")
+	}
+	assertOriginal(t, cfg.DBPath, "gdrive-combined-001", "text/markdown", filepath.Join(fixtureDir, "exports", "combined.md"))
+}
+
+func assertOriginal(t *testing.T, dbPath, sourceID, contentType, sourcePath string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var gotType string
+	var gotBytes []byte
+	if err := db.QueryRow(`select content_type, content from originals where source_id = ? order by source_revision desc limit 1`, sourceID).Scan(&gotType, &gotBytes); err != nil {
+		t.Fatal(err)
+	}
+	wantBytes, err := os.ReadFile(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotType != contentType || string(gotBytes) != string(wantBytes) {
+		t.Fatalf("original = (%q, %q), want (%q, %q)", gotType, gotBytes, contentType, wantBytes)
 	}
 }
 

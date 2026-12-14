@@ -22,7 +22,9 @@ type FileRef struct {
 }
 
 type StoredRow struct {
-	Artifact source.Artifact
+	Artifact            source.Artifact
+	OriginalBytes       []byte
+	OriginalContentType string
 }
 
 func BuildFromManifest(dir string, manifest fixture.Manifest, privacy source.PrivacyClass, crawlerVersion string) ([]StoredRow, error) {
@@ -125,7 +127,26 @@ func artifactForFile(ref FileRef, privacy source.PrivacyClass, crawlerVersion st
 	if _, err := source.ProvenanceForArtifact(artifact, crawlerVersion); err != nil {
 		return StoredRow{}, err
 	}
-	return StoredRow{Artifact: artifact}, nil
+	return StoredRow{
+		Artifact:            artifact,
+		OriginalBytes:       raw,
+		OriginalContentType: contentType(format),
+	}, nil
+}
+
+func contentType(format parse.Format) string {
+	switch format {
+	case parse.FormatVTT:
+		return "text/vtt"
+	case parse.FormatSRT:
+		return "application/x-subrip"
+	case parse.FormatTXT:
+		return "text/plain"
+	case parse.FormatMD:
+		return "text/markdown"
+	default:
+		return "application/octet-stream"
+	}
 }
 
 func readFileReadOnly(path string) ([]byte, error) {

@@ -196,7 +196,25 @@ def check_inconsistent_sources(root):
     run(live, "backup", "verify")
 
 
+def check_linked_export(root):
+    source = root / "linked-exports"
+    source.mkdir()
+    target = root / "synthetic.txt"
+    target.write_bytes(b"Synthetic linked notes.\n")
+    (source / "notes.txt").symlink_to(target)
+    (source / "nested").mkdir()
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(source / "pipe.txt")
+    home = root / "linked-home"
+    run(home, "sync", "--source", "export-file", "--source-dir", str(source))
+    local = coverage(home)["export-file"]["local"]
+    assert local["last_sync"]["listed"] == len(list(source.iterdir()))
+    assert local["last_sync"]["captured"] == 1
+    assert local["originals"]["verified_bytes"] == len(target.read_bytes())
+
+
 with tempfile.TemporaryDirectory() as work:
+    check_linked_export(Path(work))
     check_inconsistent_sources(Path(work))
     check(Path(work))
     check_segment_edits(Path(work))

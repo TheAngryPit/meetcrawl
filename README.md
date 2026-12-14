@@ -63,6 +63,8 @@ Run `meetcrawl status --coverage` with writers paused. It reads local archives w
 
 A dash or JSON `null` means the evidence is unavailable. Older archives lack some counters. A busy database has a pending journal or changed during inspection. Retry after writers close. Rebuild stale links with `meetcrawl index` after checking the configured paths.
 
+Choose a trusted transcript directory. The text importer follows supported filenames that link to regular files, including targets outside the directory. It counts directories and special files such as named pipes as unsupported.
+
 ## Back up and recover locally
 
 Finish syncing and indexing before taking a backup. Pause other writers during backup and restore. Each database is captured separately, including committed WAL data.

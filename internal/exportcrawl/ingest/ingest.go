@@ -52,7 +52,7 @@ func BuildFromSourceDir(dir string, privacy source.PrivacyClass, crawlerVersion 
 	var refs []FileRef
 	unsupported := 0
 	for _, ent := range entries {
-		if ent.IsDir() || !ent.Type().IsRegular() {
+		if ent.IsDir() {
 			unsupported++
 			continue
 		}
@@ -65,9 +65,13 @@ func BuildFromSourceDir(dir string, privacy source.PrivacyClass, crawlerVersion 
 			unsupported++
 			continue
 		}
-		info, err := ent.Info()
+		info, err := os.Stat(path)
 		if err != nil {
 			return nil, 0, err
+		}
+		if !info.Mode().IsRegular() {
+			unsupported++
+			continue
 		}
 		id := sourceIDForPath(name)
 		refs = append(refs, FileRef{

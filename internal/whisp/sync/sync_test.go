@@ -106,6 +106,79 @@ func TestSyncSupportedFixture(t *testing.T) {
 	}
 }
 
+func TestSyncPreservesOriginalTextAndSafeSegments(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	sourceDB := filepath.Join(root, "source", "transcriptions.db")
+	copyOpenWhisprFixture(t, "supported", sourceDB)
+	source, err := sql.Open("sqlite", sourceDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcript := `[{"text":"Hello.","source":"mic","speaker":"speaker_0","speakerName":"Synthetic Speaker","timestamp":0,"suggestedProfileId":7}]`
+	if _, err := source.Exec(`update notes set transcript = ?, content = ?, enhanced_content = ?, updated_at = '' where id = 1`, transcript, "Synthetic notes body.", "Synthetic summary."); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Config{
+		Version:  1,
+		DBPath:   filepath.Join(root, "whispcrawl.db"),
+		CacheDir: filepath.Join(root, "cache"),
+		LogDir:   filepath.Join(root, "logs"),
+	}
+	if _, err := sync.Run(context.Background(), cfg, sync.Options{SourceDB: sourceDB, CrawlerVersion: "whispcrawl-test"}); err != nil {
+		t.Fatalf("Run() = %v", err)
+	}
+
+	archive, err := sql.Open("sqlite", cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	rows, err := archive.Query(`select source_id, content_type, content from originals order by source_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	want := map[string]struct{ contentType, content string }{
+		"1:notes":      {"text/plain", "Synthetic notes body."},
+		"1:summary":    {"text/plain", "Synthetic summary."},
+		"1:transcript": {"application/json", `[{"text":"Hello.","source":"mic","speaker":"speaker_0","speakerName":"Synthetic Speaker","recorderName":"","timestamp":0,"recordingStartTimestamp":null}]`},
+	}
+	for rows.Next() {
+		var sourceID, contentType string
+		var content []byte
+		if err := rows.Scan(&sourceID, &contentType, &content); err != nil {
+			t.Fatal(err)
+		}
+		expected, ok := want[sourceID]
+		if !ok {
+			t.Errorf("unexpected original source id %q", sourceID)
+			continue
+		}
+		if contentType != expected.contentType || string(content) != expected.content {
+			t.Errorf("original %q = (%q, %q), want (%q, %q)", sourceID, contentType, content, expected.contentType, expected.content)
+		}
+		delete(want, sourceID)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing originals: %v", want)
+	}
+	var normalized string
+	if err := archive.QueryRow(`select normalized_text from artifacts where source_id = '1:transcript'`).Scan(&normalized); err != nil {
+		t.Fatal(err)
+	}
+	if normalized != "[00:00] Synthetic Speaker: Hello." {
+		t.Fatalf("normalized transcript = %q", normalized)
+	}
+}
+
 func fileSHA256(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)

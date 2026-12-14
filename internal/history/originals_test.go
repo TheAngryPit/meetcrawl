@@ -51,3 +51,33 @@ func TestInsertOriginalsPreservesDistinctSourceRevisions(t *testing.T) {
 		t.Fatalf("revision bytes = %q", bytes)
 	}
 }
+
+func TestOriginalsWithoutRevisionUseContentHash(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	if err := EnsureOriginalsSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, text := range []string{"first", "updated", "updated"} {
+		r := OriginalRecord{SourceID: "note", ContentType: "text/plain", Bytes: []byte(text)}
+		if err := InsertOriginals(ctx, tx, []OriginalRecord{r}, "2026-12-14T00:00:00Z"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, "select count(*) from originals where source_revision = ''").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("saved %d versions, want 2", n)
+	}
+}

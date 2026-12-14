@@ -1,5 +1,7 @@
 """Exercise the packaged CLI against synthetic sources and a fresh home."""
+import hashlib
 import json
+import shutil
 import os
 from pathlib import Path
 import sqlite3
@@ -91,8 +93,13 @@ def check_all_sources(root):
         if db.name == "meetcrawl.db":
             continue
         tables = ["read_log"] if db.name == "reads.db" else ["artifacts", "artifact_revisions"]
-        if db.name in ("gmeetcrawl.db", "exportcrawl.db"):
+        if db.name != "reads.db":
             tables.append("originals")
+            with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
+                originals = conn.execute("select content, content_hash from originals").fetchall()
+                assert originals, db.name
+                for data, digest in originals:
+                    assert hashlib.sha256(data).hexdigest() == digest, db.name
         for table in tables:
             assert rows(fresh, db.name, table) == rows(live, db.name, table)
     run(fresh, "index", "--reuse-calendar")
@@ -100,7 +107,35 @@ def check_all_sources(root):
         assert rows(fresh, "meetcrawl.db", table) == rows(live, "meetcrawl.db", table)
 
 
+def check_segment_edits(root):
+    live, fresh = root / "timing", root / "restored-timing"
+    src = root / "grain"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "testdata/fixtures/grain/supported", src)
+    file = src / "transcripts/standup.json"
+    segments = json.loads(file.read_text())
+    run(live, "init")
+    for start in (1000, 1500, 1500):
+        segments[0]["start"] = start
+        segments[0]["unknown_field"] = "excluded-synthetic-marker"
+        file.write_text(json.dumps(segments))
+        run(live, "sync", "--source", "grain", "--fixture", str(src))
+    run(live, "index")
+    info = run(live, "backup")
+    run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
+    db, = fresh.rglob("graincrawl.db")
+    with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
+        payloads = conn.execute("select content from originals").fetchall()
+    items = [json.loads(data)[0] for data, in payloads]
+    assert sorted(item["start"] for item in items) == [1000, 1500]
+    for item in items:
+        assert item["speaker"] == segments[0]["speaker"]
+        assert item["text"] == segments[0]["text"]
+        assert "unknown_field" not in item
+    assert len(run(fresh, "search", "standup")["hits"]) == 1
+
+
 with tempfile.TemporaryDirectory() as work:
     check(Path(work))
+    check_segment_edits(Path(work))
     check_all_sources(Path(work))
 print("Encrypted recovery, revision history and corruption checks passed")

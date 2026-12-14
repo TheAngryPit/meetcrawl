@@ -7,6 +7,7 @@ import (
 
 	"github.com/TheAngryPit/meetcrawl/internal/fireflies/api"
 	"github.com/TheAngryPit/meetcrawl/internal/fireflies/archive"
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
@@ -63,6 +64,10 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 		if revision == "" {
 			revision = api.RevisionFromDetail(api.TranscriptDetail{Date: tr.Date, DateString: tr.DateString})
 		}
+		original, err := history.TranscriptOriginal(tr.ID, revision, sentences)
+		if err != nil {
+			return nil, 0, err
+		}
 		artifact := source.Artifact{
 			Identity: source.Identity{
 				Kind:     source.KindFireflies,
@@ -76,6 +81,7 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 		}
 		out = append(out, archive.StoredArtifact{
 			Artifact:        artifact,
+			Originals:       []history.OriginalRecord{original},
 			CalendarEventID: summary.CalendarID,
 		})
 	}

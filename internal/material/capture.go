@@ -1,0 +1,244 @@
+package material
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	chunkSize = 256 << 10
+	MaxSize   = int64(16) << 30
+)
+
+const schema = `
+create table if not exists file_objects (
+  sha256 text primary key not null,
+  size integer not null check (size>0)
+);
+create table if not exists file_chunks (
+  sha256 text not null references file_objects,
+  ordinal integer not null check (ordinal>=0),
+  data blob not null,
+  primary key (sha256, ordinal)
+) without rowid;
+create table if not exists file_captures (
+  source_id text not null,
+  asset_id text not null,
+  source_revision text not null,
+  sha256 text not null references file_objects,
+  kind text not null,
+  content_type text not null,
+  name text not null,
+  captured_at text not null,
+  primary key (source_id, asset_id, source_revision, sha256)
+);
+create index if not exists file_captures_digest on file_captures(sha256);
+create table if not exists file_runs (
+  run_id integer primary key,
+  started_at text not null,
+  detail text not null
+);`
+
+type File struct {
+	SourceID, AssetID, Revision, Name, ContentType, Kind, SHA256 string
+	Size                                                         int64
+}
+
+func (f File) valid() bool {
+	for _, value := range []string{f.SourceID, f.AssetID, f.Revision, f.ContentType} {
+		if strings.TrimSpace(value) == "" || strings.ContainsAny(value, "\r\n\x00") || strings.Contains(value, "://") {
+			return false
+		}
+	}
+	return (f.Kind == "attachment" || f.Kind == "recording") && f.Size >= -1 && f.Size <= MaxSize &&
+		!strings.ContainsAny(f.Name, "/\\\r\n\x00") && f.Name != "." && f.Name != ".."
+}
+
+type Reason string
+
+const (
+	Unsupported Reason = "unsupported"
+	Unavailable Reason = "unavailable"
+	Invalid     Reason = "invalid"
+)
+
+type Report struct {
+	State       string `json:"state"`
+	Listed      int    `json:"listed"`
+	Captured    int    `json:"captured"`
+	Unchanged   int    `json:"unchanged"`
+	Unsupported int    `json:"unsupported"`
+	Unavailable int    `json:"unavailable"`
+	Invalid     int    `json:"invalid"`
+	Failed      int    `json:"failed"`
+	Bytes       int64  `json:"bytes"`
+}
+
+type Capture struct {
+	ctx    context.Context
+	db     *sql.DB
+	report Report
+}
+
+func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, error) {
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		return Report{}, err
+	}
+	res, err := db.ExecContext(ctx, `insert into file_runs(started_at,detail) values(?, '{"state":"unfinished"}')`, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return Report{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Report{}, err
+	}
+	c := &Capture{ctx: ctx, db: db}
+	err = visit(c)
+	if err == nil {
+		err = ctx.Err()
+	}
+	r := c.report
+	r.State = "complete"
+	if r.Unavailable > 0 {
+		r.State = "partial"
+	}
+	if err != nil || r.Failed+r.Invalid > 0 || r.Captured == 0 {
+		r.State = "failed"
+		if err == nil {
+			err = errors.New("file sync incomplete or no files captured")
+		}
+	}
+	data, marshalErr := json.Marshal(r)
+	if marshalErr != nil {
+		return r, marshalErr
+	}
+	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, recordErr := db.ExecContext(finish, "update file_runs set detail=? where run_id=?", string(data), id)
+	return r, errors.Join(err, recordErr)
+}
+
+func (c *Capture) Skip(reason Reason) {
+	c.report.Listed++
+	switch reason {
+	case Unsupported:
+		c.report.Unsupported++
+	case Unavailable:
+		c.report.Unavailable++
+	case Invalid:
+		c.report.Invalid++
+	default:
+		c.report.Failed++
+	}
+}
+
+func (c *Capture) Add(f File, r io.Reader) error {
+	c.report.Listed++
+	c.report.Failed++
+	if !f.valid() || f.Size == 0 {
+		return errors.New("invalid or oversized file metadata")
+	}
+	tmp, err := os.CreateTemp("", "meetcrawl-file-*")
+	if err != nil {
+		return err
+	}
+	defer tmp.Close()
+	// An unlinked spool survives only as long as this descriptor, even on a crash.
+	if err := os.Remove(tmp.Name()); err != nil {
+		return err
+	}
+	h := sha256.New()
+	buf := make([]byte, chunkSize)
+	limit := f.Size
+	if limit == -1 {
+		limit = MaxSize
+	}
+	n, err := io.CopyBuffer(io.MultiWriter(tmp, h), io.LimitReader(cancelReader{c.ctx, r}, limit+1), buf)
+	if err != nil {
+		return errors.New("file transfer interrupted")
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	if n <= 0 || n > MaxSize || f.Size >= 0 && n != f.Size || f.SHA256 != "" && f.SHA256 != sum {
+		return errors.New("file size or digest mismatch")
+	}
+	f.SHA256, f.Size = sum, n
+	repeat, err := c.store(f, tmp, buf)
+	if err != nil {
+		return err
+	}
+	c.report.Failed--
+	c.report.Captured++
+	if repeat {
+		c.report.Unchanged++
+	}
+	c.report.Bytes += n
+	return nil
+}
+
+type cancelReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r cancelReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
+func (c *Capture) store(f File, tmp *os.File, buf []byte) (bool, error) {
+	tx, err := c.db.BeginTx(c.ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(c.ctx, "insert into file_objects(sha256,size) values(?,?) on conflict(sha256) do nothing", f.SHA256, f.Size)
+	if err != nil {
+		return false, err
+	}
+	inserted, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if inserted == 0 {
+		var size int64
+		if err := tx.QueryRowContext(c.ctx, "select size from file_objects where sha256=?", f.SHA256).Scan(&size); err != nil {
+			return false, err
+		}
+		if size != f.Size {
+			return false, errCorrupt
+		}
+		if err := verifyObject(c.ctx, tx, f, nil); err != nil {
+			return false, err
+		}
+	} else {
+		for off := int64(0); off < f.Size; off += chunkSize {
+			block := buf[:min(int64(len(buf)), f.Size-off)]
+			if _, err := tmp.ReadAt(block, off); err != nil {
+				return false, err
+			}
+			if _, err := tx.ExecContext(c.ctx, "insert into file_chunks(sha256,ordinal,data) values(?,?,?)", f.SHA256, off/chunkSize, block); err != nil {
+				return false, err
+			}
+		}
+	}
+	res, err = tx.ExecContext(c.ctx, `insert into file_captures(source_id,asset_id,source_revision,sha256,kind,content_type,name,captured_at)
+values(?,?,?,?,?,?,?,?) on conflict(source_id,asset_id,source_revision,sha256) do nothing`, f.SourceID, f.AssetID, f.Revision, f.SHA256, f.Kind, f.ContentType, f.Name, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return false, err
+	}
+	inserted, err = res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return inserted == 0, tx.Commit()
+}

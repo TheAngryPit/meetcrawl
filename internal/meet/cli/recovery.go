@@ -16,6 +16,9 @@ func runRecovery(ctx context.Context, w io.Writer, g GlobalFlags, cmd string, ar
 	if err != nil {
 		return err
 	}
+	if cmd == "backup" && len(args) > 0 && args[0] == "export" {
+		return runExport(ctx, w, g, c, args[1:])
+	}
 	if cmd == "backup" && len(args) > 0 && (args[0] == "list" || args[0] == "verify") {
 		cmd, args = args[0], args[1:]
 	}

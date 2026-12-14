@@ -68,6 +68,12 @@ func runCoverage(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 		if r := p.Local.LastSync; r != nil && r.Listed > r.Captured {
 			fmt.Fprintf(w, "%s: %d without a transcript, %d empty, %d unsupported\n", p.Source, r.NoTranscript, r.Empty, r.Unsupported)
 		}
+		if f := p.Local.Files; f != nil {
+			fmt.Fprintf(w, "%s: %d file captures, %d distinct objects, %d verified bytes, %d invalid objects\n", p.Source, f.Captures, f.Objects, f.VerifiedBytes, f.Invalid)
+			if f.LastSync != nil {
+				printFileReport(w, *f.LastSync)
+			}
+		}
 		if i := p.Index; i != nil && i.Stale != nil && (*i.Stale+*i.Unindexed+*i.Orphaned) > 0 {
 			fmt.Fprintf(w, "%s: %d stale links, %d unindexed artifacts, %d orphaned links\n", p.Source, *i.Stale, *i.Unindexed, *i.Orphaned)
 		}

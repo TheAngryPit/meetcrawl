@@ -65,6 +65,27 @@ A dash or JSON `null` means the evidence is unavailable. Older archives lack som
 
 Choose a trusted transcript directory. The text importer follows supported filenames that link to regular files, including targets outside the directory. It counts directories and special files such as named pipes as unsupported.
 
+## Keep recordings and attachments
+
+Put only the files you intend to archive in a dedicated local folder. Run this separately from transcript sync. It works even when no transcript exists.
+
+```sh
+meetcrawl sync --source export-file --files --source-dir ~/meeting-files
+meetcrawl status --coverage
+```
+
+The importer reads the top level and checks file signatures. It accepts MP3, WAV, FLAC, OGG, Opus, M4A, MP4, MOV, WebM, PNG, JPEG, GIF, WebP and PDF. Hidden files, executables, links, directories and unsupported types are skipped. A signature check cannot establish playability or detect sensitive content. Each file must fit within 16 GiB. Allow room for one extra copy in temporary storage while importing and for database growth.
+
+Each completed file survives a later failure. Rerun the same command after an interruption. Equal bytes share storage within one provider. A changed file survives even when its timestamp is unchanged. Check `status --coverage` for the last attempt and totals across all revisions. The archive keeps file data outside search and MCP.
+
+To recover usable files after restoring a snapshot, export one local source at a time. This also works on the current archive. **This creates plaintext copies**, including restricted material. Choose a new directory under a private, existing parent without symbolic links.
+
+```sh
+meetcrawl backup export --source export-file --out "$HOME/recovered-files"
+```
+
+Read `manifest.json` for original names when available, source IDs, revisions, sizes, media types, SHA-256 digests and generated filenames. The manifest appears only after verification. An interrupted export may leave a directory without a manifest. Use a new destination for the retry. Files from an earlier export are never replaced.
+
 ## Back up and recover locally
 
 Finish syncing and indexing before taking a backup. Pause other writers during backup and restore. Each database is captured separately, including committed WAL data.

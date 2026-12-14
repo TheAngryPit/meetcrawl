@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/registry"
+	"github.com/TheAngryPit/meetcrawl/internal/material"
 	"github.com/TheAngryPit/meetcrawl/internal/meetcrawl/config"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	ck "github.com/openclaw/crawlkit/backup"
@@ -29,6 +30,7 @@ type ProviderCoverage struct {
 }
 
 type LocalCoverage struct {
+	Files             *material.Coverage    `json:"files"`
 	Records           int                   `json:"records"`
 	Artifacts         int                   `json:"artifacts"`
 	Revisions         *int                  `json:"revisions"`
@@ -246,6 +248,10 @@ func readCoverageArchive(ctx context.Context, db *sql.DB, kind source.Kind) (str
 		}
 	} else {
 		state = coverageLegacy
+	}
+	counts.Files, err = material.Inspect(ctx, db)
+	if err != nil {
+		return coverageUnreadable, nil, nil, err
 	}
 	return state, counts, artifacts, nil
 }

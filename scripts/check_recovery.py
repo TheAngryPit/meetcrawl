@@ -196,6 +196,86 @@ def check_inconsistent_sources(root):
     run(live, "backup", "verify")
 
 
+def check_file_capture(root):
+    import wave
+
+    root = root.resolve()
+    live, fresh, src = root / "files", root / "files-restored", root / "files-input"
+    src.mkdir()
+    with wave.open(str(src / "synthetic.wav"), "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        w.writeframes(b"\x00\x01" * (4 << 20))
+    doc = src / "private-name.pdf"
+    doc.write_bytes(b"%PDF-1.6\nsynthetic attachment\n%%EOF\n")
+    (src / "link.pdf").symlink_to(doc)
+    (src / "folder").mkdir()
+    (src / "credentials.txt").write_text("never-copy-this-synthetic-marker")
+    before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in src.iterdir()
+              if p.suffix in (".pdf", ".wav") and not p.is_symlink()}
+    cmd = ["sync", "--source", "export-file", "--files", "--source-dir", str(src)]
+    src.chmod(0o555)
+    try:
+        for i in range(2):
+            r = run(live, *cmd)
+            assert r["captured"] == 2 and r["unchanged"] == i * 2 and r["unsupported"] == 3, r
+            assert not any(name in json.dumps(r) for name in before)
+    finally:
+        src.chmod(0o755)
+    assert all(hashlib.sha256((src / n).read_bytes()).hexdigest() == digest for n, digest in before.items())
+    first = run(live, "backup")
+    restored = root / "only-media"
+    run(restored, "restore", "--repo", first["repo"], "--key", first["key"])
+    local = coverage(restored)["export-file"]["local"]
+    assert local["records"] == 0 and local["files"]["objects"] == 2
+    assert local["files"]["verified_bytes"] == sum((src / n).stat().st_size for n in before)
+    assert "private-name" not in json.dumps(local)
+    stamp = doc.stat().st_mtime_ns
+    doc.write_bytes(b"%PDF-1.6\nupdated attachment\n%%EOF\n")
+    os.utime(doc, ns=(stamp, stamp))
+    invalid = src / "invalid.pdf"
+    invalid.write_bytes(b"synthetic text, not a document")
+    run(live, *cmd, fail=True)
+    stats = coverage(live)["export-file"]["local"]["files"]
+    assert stats["last_sync"]["invalid"] == 1 and stats["last_sync"]["state"] == "failed", stats
+    assert stats["objects"] == 3 and stats["captures"] == 3, stats
+    transcript = root / "single-transcript"
+    transcript.mkdir()
+    (transcript / "sample.txt").write_bytes(b"Complete synthetic original.\r\n")
+    run(live, "sync", "--source", "export-file", "--source-dir", str(transcript))
+    run(live, "index")
+    info = run(live, "backup")
+    run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
+    run(fresh, "index")
+    assert run(fresh, "search", "synthetic")["hits"]
+    assert not run(fresh, "search", "attachment")["hits"]
+    destination = root / "owner-export"
+    export = ["backup", "export", "--source", "export-file", "--out", str(destination)]
+    assert run(fresh, *export) == {"files": 4}
+    run(fresh, *export, fail=True)
+    manifest = json.loads((destination / "manifest.json").read_text())
+    assert len(manifest) == 4 and len(list(destination.iterdir())) == 5
+    assert destination.stat().st_mode & 0o777 == 0o700
+    assert all(p.stat().st_mode & 0o777 == 0o600 for p in destination.iterdir())
+    expected = set(before.values()) | {hashlib.sha256(p.read_bytes()).hexdigest()
+                                       for p in (doc, transcript / "sample.txt")}
+    assert {m["sha256"] for m in manifest} == expected
+    for m in manifest:
+        assert Path(m["file"]).name == m["file"]
+        data = (destination / m["file"]).read_bytes()
+        assert len(data) == m["size"] and hashlib.sha256(data).hexdigest() == m["sha256"]
+    db, = live.rglob("exportcrawl.db")
+    assert b"never-copy-this-synthetic-marker" not in db.read_bytes()
+    with sqlite3.connect(db) as conn:
+        conn.execute("update file_chunks set data=zeroblob(length(data)) where ordinal=1")
+    conn.close()
+    assert coverage(live)["export-file"]["local"]["files"]["invalid"] == 1
+    run(live, "backup", fail=True)
+    assert len(run(live, "backup", "list")) == 2
+    damaged = root / "damaged-export"
+    run(live, *export[:-1], str(damaged), fail=True)
+    assert not damaged.exists()
+
+
 def check_linked_export(root):
     source = root / "linked-exports"
     source.mkdir()
@@ -219,6 +299,7 @@ def check_linked_export(root):
 
 
 with tempfile.TemporaryDirectory() as work:
+    check_file_capture(Path(work))
     check_linked_export(Path(work))
     check_inconsistent_sources(Path(work))
     check(Path(work))

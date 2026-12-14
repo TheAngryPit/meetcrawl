@@ -65,11 +65,18 @@ func BuildFromSourceDir(dir string, privacy source.PrivacyClass, crawlerVersion 
 			unsupported++
 			continue
 		}
-		info, err := os.Stat(path)
+		info, err := ent.Info()
 		if err != nil {
 			return nil, 0, err
 		}
-		if !info.Mode().IsRegular() {
+		target := info
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err = os.Stat(path)
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+		if !target.Mode().IsRegular() {
 			unsupported++
 			continue
 		}

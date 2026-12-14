@@ -201,16 +201,21 @@ def check_linked_export(root):
     source.mkdir()
     target = root / "synthetic.txt"
     target.write_bytes(b"Synthetic linked notes.\n")
-    (source / "notes.txt").symlink_to(target)
+    link = source / "notes.txt"
+    link.symlink_to(target)
+    os.utime(target, (1700000000, 1700000000))
+    os.utime(link, (1750000000, 1750000000), follow_symlinks=False)
     (source / "nested").mkdir()
     if hasattr(os, "mkfifo"):
         os.mkfifo(source / "pipe.txt")
+        (source / "linked-pipe.txt").symlink_to("pipe.txt")
     home = root / "linked-home"
     run(home, "sync", "--source", "export-file", "--source-dir", str(source))
     local = coverage(home)["export-file"]["local"]
     assert local["last_sync"]["listed"] == len(list(source.iterdir()))
     assert local["last_sync"]["captured"] == 1
     assert local["originals"]["verified_bytes"] == len(target.read_bytes())
+    assert rows(home, "exportcrawl.db", "originals")[0][1] == "2025-06-15T15:06:40Z"
 
 
 with tempfile.TemporaryDirectory() as work:

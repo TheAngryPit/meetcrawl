@@ -27,9 +27,11 @@ Usage:
 
 Commands:
   init       Create config, reads.db schema, and data directories
+  backup     [list|verify] [--repo DIR] [--key FILE] [--snapshot ID]
+  restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database
   sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket)
-  index      Rebuild meetcrawl.db from registered source archives (optional --calendar-fixture;
+  index      Rebuild meetcrawl.db from registered source archives (optional --calendar-fixture or --reuse-calendar;
              per-source archive overrides: --openwhispr-db / --whispcrawl-db, --gmeet-db /
              --gmeetcrawl-db, --export-file-db / --exportcrawl-db)
   status     Show index status
@@ -65,6 +67,11 @@ func (a App) Run(ctx context.Context, args []string) error {
 	}
 	cmd, cmdArgs := rest[0], rest[1:]
 	switch cmd {
+	case "backup", "restore":
+		if err := runRecovery(ctx, stdout, flags, cmd, cmdArgs); err != nil {
+			return reportError(stdout, flags, err)
+		}
+		return nil
 	case "init":
 		return a.runInit(stdout, flags)
 	case "doctor":
@@ -367,10 +374,11 @@ func (a App) runIndex(ctx context.Context, w io.Writer, flags GlobalFlags, args 
 		return reportError(w, flags, err)
 	}
 	result, err := build.Run(ctx, build.Options{
-		IndexDBPath: cfg.DBPath,
-		Privacy:     cfg.Privacy,
-		Calendar:    calendarOpts,
-		Sources:     toBuildSources(registry.IndexArchives(mconfig.ConfigView(cfg), parseArchiveOverrides(args))),
+		IndexDBPath:   cfg.DBPath,
+		Privacy:       cfg.Privacy,
+		Calendar:      calendarOpts,
+		ReuseCalendar: hasFlag(args, "--reuse-calendar"),
+		Sources:       toBuildSources(registry.IndexArchives(mconfig.ConfigView(cfg), parseArchiveOverrides(args))),
 	})
 	if err != nil {
 		return reportError(w, flags, err)

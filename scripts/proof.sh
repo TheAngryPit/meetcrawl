@@ -501,6 +501,7 @@ main() {
   record_fixture_hashes "${fixture_sha256_file}.before"
   build_binaries
   run_sync_ingest
+  python3 scripts/check_recovery.py "${BINDIR}/meetcrawl"
   run_index_checks
   record_fixture_hashes "${fixture_sha256_file}.after"
   assert_fixture_hashes_unchanged "${fixture_sha256_file}.before" "${fixture_sha256_file}.after"

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TheAngryPit/meetcrawl/internal/calendar"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	ckstore "github.com/openclaw/crawlkit/store"
 )
@@ -337,4 +338,29 @@ func privacyFilterSQL(allow RestrictedAllowlist, alias string) (string, []any) {
 		args = append(args, id)
 	}
 	return fmt.Sprintf(`(%s != ? or %s in (%s))`, col, idCol, strings.Join(placeholders, ",")), args
+}
+
+// SavedOccurrences returns the last indexed schedule for unchanged source rows.
+func (s *ReadOnlyStore) SavedOccurrences(ctx context.Context) (map[[3]string]calendar.Event, error) {
+	rows, err := s.inner.DB().QueryContext(ctx, `select source,source_id,provenance_hash,ical_uid,event_start_utc
+ from content_sources join meetings using(meeting_id)
+ where coalesce(ical_uid,'') <> '' and coalesce(event_start_utc,'') <> ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := map[[3]string]calendar.Event{}
+	for rows.Next() {
+		var key [3]string
+		var uid, start string
+		if err := rows.Scan(&key[0], &key[1], &key[2], &uid, &start); err != nil {
+			return nil, err
+		}
+		t, err := time.Parse(time.RFC3339Nano, start)
+		if err != nil {
+			return nil, err
+		}
+		result[key] = calendar.Event{ICalUID: uid, Start: t}
+	}
+	return result, rows.Err()
 }

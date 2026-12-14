@@ -13,6 +13,7 @@ import (
 	econfig "github.com/TheAngryPit/meetcrawl/internal/exportcrawl/config"
 	"github.com/TheAngryPit/meetcrawl/internal/exportcrawl/fixture"
 	"github.com/TheAngryPit/meetcrawl/internal/exportcrawl/ingest"
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
@@ -98,9 +99,16 @@ func Run(ctx context.Context, cfg econfig.Config, opts Options) (Result, error) 
 
 	var artifacts []source.Artifact
 	var stored []archive.StoredArtifact
+	var originals []history.OriginalRecord
 	for _, row := range rows {
 		artifacts = append(artifacts, row.Artifact)
 		stored = append(stored, archive.StoredArtifact{Artifact: row.Artifact})
+		originals = append(originals, history.OriginalRecord{
+			SourceID:    row.Artifact.SourceID,
+			Revision:    row.Artifact.SourceRevision,
+			ContentType: row.OriginalContentType,
+			Bytes:       row.OriginalBytes,
+		})
 	}
 	outcome := source.SyncOutcome{Code: source.OutcomeOK, Artifacts: artifacts}
 	if err := outcome.Validate(); err != nil {
@@ -113,7 +121,7 @@ func Run(ctx context.Context, cfg econfig.Config, opts Options) (Result, error) 
 		return Result{}, err
 	}
 	defer archiveStore.Close()
-	if err := archiveStore.ReplaceArtifacts(ctx, stored, version, finishedAt); err != nil {
+	if err := archiveStore.ReplaceArtifactsAndOriginals(ctx, stored, originals, version, finishedAt); err != nil {
 		return Result{}, err
 	}
 	if err := archiveStore.RecordSyncRun(ctx, string(source.OutcomeOK), "", len(artifacts), finishedAt); err != nil {

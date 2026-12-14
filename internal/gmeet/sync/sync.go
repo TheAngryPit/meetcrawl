@@ -11,6 +11,7 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/gmeet/archive"
 	gconfig "github.com/TheAngryPit/meetcrawl/internal/gmeet/config"
 	"github.com/TheAngryPit/meetcrawl/internal/gmeet/ingest"
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
@@ -67,6 +68,7 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 
 	var artifacts []source.Artifact
 	var stored []archive.StoredArtifact
+	var originals []history.OriginalRecord
 	for _, row := range rows {
 		artifacts = append(artifacts, row.Artifact)
 		stored = append(stored, archive.StoredArtifact{
@@ -87,9 +89,6 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 		return Result{}, err
 	}
 	defer archiveStore.Close()
-	if err := archiveStore.ReplaceArtifacts(ctx, stored, version, finishedAt); err != nil {
-		return Result{}, err
-	}
 	var driveFiles []archive.DriveFileRecord
 	for _, d := range driveRows {
 		driveFiles = append(driveFiles, archive.DriveFileRecord{
@@ -97,6 +96,15 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 			RevisionID:   d.RevisionID,
 			ModifiedTime: d.ModifiedTime,
 		})
+		originals = append(originals, history.OriginalRecord{
+			SourceID:    d.FileID,
+			Revision:    d.RevisionID,
+			ContentType: d.OriginalContentType,
+			Bytes:       d.OriginalBytes,
+		})
+	}
+	if err := archiveStore.ReplaceArtifactsAndOriginals(ctx, stored, originals, version, finishedAt); err != nil {
+		return Result{}, err
 	}
 	if err := archiveStore.ReplaceDriveFiles(ctx, driveFiles, finishedAt); err != nil {
 		return Result{}, err

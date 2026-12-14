@@ -21,9 +21,11 @@ type StoredRow struct {
 }
 
 type DriveRecord struct {
-	FileID       string
-	RevisionID   string
-	ModifiedTime string
+	FileID              string
+	RevisionID          string
+	ModifiedTime        string
+	OriginalBytes       []byte
+	OriginalContentType string
 }
 
 func BuildArtifacts(
@@ -39,7 +41,7 @@ func BuildArtifacts(
 	var rows []StoredRow
 	var driveRows []DriveRecord
 	for _, doc := range docs {
-		parsed, err := parseExport(ctx, client, doc.ID)
+		parsed, original, contentType, err := parseExport(ctx, client, doc.ID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -64,9 +66,11 @@ func BuildArtifacts(
 			rows = append(rows, transRow)
 		}
 		driveRows = append(driveRows, DriveRecord{
-			FileID:       doc.ID,
-			RevisionID:   revision,
-			ModifiedTime: doc.ModifiedTime.UTC().Format(time.RFC3339Nano),
+			FileID:              doc.ID,
+			RevisionID:          revision,
+			ModifiedTime:        doc.ModifiedTime.UTC().Format(time.RFC3339Nano),
+			OriginalBytes:       original,
+			OriginalContentType: contentType,
 		})
 	}
 	if len(rows) == 0 {
@@ -75,23 +79,28 @@ func BuildArtifacts(
 	return rows, driveRows, nil
 }
 
-func parseExport(ctx context.Context, client api.Client, fileID string) (split.Result, error) {
+func parseExport(ctx context.Context, client api.Client, fileID string) (split.Result, []byte, string, error) {
 	md, plain, err := client.ExportDocument(ctx, fileID)
 	if err == nil {
-		var parsed split.Result
-		parsed, err = split.Parse(md, plain)
-		if err == nil || strings.TrimSpace(plain) != "" {
-			return parsed, err
+		parsed, format, parseErr := split.ParseWithFormat(md, plain)
+		if parseErr == nil || strings.TrimSpace(plain) != "" {
+			raw, contentType := []byte(md), "text/markdown"
+			if format == "plain" {
+				raw, contentType = []byte(plain), "text/plain"
+			}
+			return parsed, raw, contentType, parseErr
 		}
+		err = parseErr
 	}
 	if ctx.Err() != nil {
-		return split.Result{}, ctx.Err()
+		return split.Result{}, nil, "", ctx.Err()
 	}
 	plain, plainErr := client.ExportPlainText(ctx, fileID)
 	if plainErr != nil {
-		return split.Result{}, errors.Join(err, plainErr)
+		return split.Result{}, nil, "", errors.Join(err, plainErr)
 	}
-	return split.Parse("", plain)
+	parsed, parseErr := split.Parse("", plain)
+	return parsed, []byte(plain), "text/plain", parseErr
 }
 
 func artifactRow(

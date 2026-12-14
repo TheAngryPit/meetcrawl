@@ -27,10 +27,11 @@ type SourceArchive struct {
 }
 
 type Options struct {
-	IndexDBPath string
-	Sources     []SourceArchive
-	Privacy     privacy.Config
-	Calendar    calprovider.Options
+	IndexDBPath   string
+	Sources       []SourceArchive
+	Privacy       privacy.Config
+	Calendar      calprovider.Options
+	ReuseCalendar bool
 }
 
 type Result struct {
@@ -64,11 +65,28 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if len(rows) == 0 {
 		return Result{}, fmt.Errorf("index: no artifacts in crawler archives")
 	}
-	events, err := calprovider.ListEvents(ctx, opts.Calendar)
-	if err != nil {
-		return Result{}, fmt.Errorf("index: calendar enrichment: %w", err)
+	if opts.ReuseCalendar {
+		prior, err := archive.OpenReadOnly(ctx, opts.IndexDBPath)
+		if err != nil {
+			return Result{}, err
+		}
+		saved, err := prior.SavedOccurrences(ctx)
+		prior.Close()
+		if err != nil {
+			return Result{}, err
+		}
+		for i, r := range rows {
+			if event, ok := saved[[3]string{string(r.Source), r.SourceID, r.ProvenanceHash}]; ok {
+				rows[i].Scheduled = &event
+			}
+		}
+	} else {
+		events, err := calprovider.ListEvents(ctx, opts.Calendar)
+		if err != nil {
+			return Result{}, fmt.Errorf("index: calendar enrichment: %w", err)
+		}
+		enrich.ApplyRows(rows, events)
 	}
-	enrich.ApplyRows(rows, events)
 	meetingIDs, err := index.AssignMeetingIDs(rows)
 	if err != nil {
 		return Result{}, err

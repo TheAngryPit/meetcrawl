@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	"github.com/openclaw/crawlkit/state"
 	ckstore "github.com/openclaw/crawlkit/store"
@@ -50,6 +51,14 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		_ = inner.Close()
 		return nil, err
 	}
+	if err := history.EnsureSchema(ctx, inner.DB()); err != nil {
+		_ = inner.Close()
+		return nil, err
+	}
+	if err := history.EnsureOriginalsSchema(ctx, inner.DB()); err != nil {
+		_ = inner.Close()
+		return nil, err
+	}
 	return &Store{inner: inner}, nil
 }
 
@@ -60,22 +69,8 @@ func (s *Store) Close() error {
 	return s.inner.Close()
 }
 
-func (s *Store) ReplaceArtifacts(ctx context.Context, artifacts []StoredArtifact, crawlerVersion string, finishedAt time.Time) error {
+func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []StoredArtifact, originals []history.OriginalRecord, crawlerVersion string, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `delete from artifacts`); err != nil {
-			return err
-		}
-		stmt, err := tx.PrepareContext(ctx, `
-insert into artifacts(
-  source_id, fidelity, source_revision, privacy_class, normalized_text,
-  content_hash, provenance_hash, window_start, window_end, language,
-  calendar_event_id, participants, ingest_flags, updated_at
-) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`)
-		if err != nil {
-			return err
-		}
-		defer stmt.Close()
 		updated := finishedAt.UTC().Format(time.RFC3339Nano)
 		for _, stored := range artifacts {
 			artifact := stored.Artifact
@@ -94,34 +89,23 @@ insert into artifacts(
 			if !artifact.Window.End.IsZero() {
 				windowEnd = artifact.Window.End.UTC().Format(time.RFC3339Nano)
 			}
-			if _, err := stmt.ExecContext(ctx,
-				artifact.SourceID,
-				artifact.Fidelity.String(),
-				artifact.SourceRevision,
-				string(artifact.Privacy),
-				artifact.NormalizedText,
-				source.ContentHash(artifact.NormalizedText),
-				prov,
-				windowStart,
-				windowEnd,
-				artifact.Language,
-				nullString(stored.CalendarEventID),
-				nullString(stored.Participants),
-				stored.IngestFlags,
-				updated,
-			); err != nil {
+			row := history.ArtifactRow{
+				SourceID: artifact.SourceID, SourceRevision: artifact.SourceRevision,
+				Fidelity: artifact.Fidelity.String(), PrivacyClass: string(artifact.Privacy),
+				NormalizedText: artifact.NormalizedText, ContentHash: source.ContentHash(artifact.NormalizedText),
+				ProvenanceHash: prov, WindowStart: windowStart, WindowEnd: windowEnd,
+				Language: artifact.Language, CalendarEventID: stored.CalendarEventID,
+				Participants: stored.Participants, UpdatedAt: updated, IngestFlags: stored.IngestFlags, HasIngestFlags: true,
+			}
+			if err := history.UpsertArtifact(ctx, tx, row); err != nil {
 				return err
 			}
 		}
+		if err := history.InsertOriginals(ctx, tx, originals, updated); err != nil {
+			return err
+		}
 		return nil
 	})
-}
-
-func nullString(v string) any {
-	if v == "" {
-		return nil
-	}
-	return v
 }
 
 type DriveFileRecord struct {
@@ -132,15 +116,18 @@ type DriveFileRecord struct {
 
 func (s *Store) ReplaceDriveFiles(ctx context.Context, files []DriveFileRecord, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `delete from drive_files`); err != nil {
-			return err
-		}
 		if len(files) == 0 {
 			return nil
 		}
 		stmt, err := tx.PrepareContext(ctx, `
 insert into drive_files(file_id, revision_id, modified_time, updated_at)
 values (?, ?, ?, ?)
+on conflict(file_id) do update set
+  revision_id = excluded.revision_id,
+  modified_time = excluded.modified_time,
+  updated_at = excluded.updated_at
+where drive_files.revision_id is not excluded.revision_id
+   or drive_files.modified_time is not excluded.modified_time
 `)
 		if err != nil {
 			return err

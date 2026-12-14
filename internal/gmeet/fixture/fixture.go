@@ -116,9 +116,8 @@ func ReadExport(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read export %s: %w", path, err)
 	}
-	text := strings.TrimSpace(string(data))
-	if text == "" {
+	if strings.TrimSpace(string(data)) == "" {
 		return "", fmt.Errorf("export %s is empty", path)
 	}
-	return text, nil
+	return string(data), nil
 }

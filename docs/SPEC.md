@@ -48,7 +48,9 @@ Go 1.27+ (crawlkit minimum). `make check` mirrors crawlkit: tidy, fmt, vet, unit
 | Sync cursors and freshness (`state.ScopedStore`) | `state` |
 | Safe capture of a live SQLite DB/WAL (`cache.SnapshotSQLite`, `cache.CopyStableFiles`) | `cache` |
 | `metadata --json` / `status --json` DTOs (`crawlkit.control.v1`) | `control`, `output`, `progress` |
-Snapshot, backup, mirror (Git) and embed/vector are **not used in phase 1**. Provider parsing, schemas and privacy policy stay in this repo, per crawlkit's boundary rules.
+Local backup uses CrawlKit age identities and encrypted, compressed shards. Each immutable snapshot contains a versioned encrypted inventory with ordered SHA-256 digests, privacy rules, restricted allowlist and the existing registered archives, index and read log. Verify reconstructs them in private temporary storage before publication. Restore requires a fresh installation and assigns local default paths. Git mirror and embed/vector remain disabled.
+
+Sync keeps absent records and stores superseded artifact states in `artifact_revisions`. Supported export-file and Gemini document bytes are retained in `originals`. History stays outside the search index and MCP. An explicit `index --reuse-calendar` uses the prior index’s occurrence IDs and start times for matching source identities and provenance hashes without contacting Calendar. Provider parsing, schemas and privacy policy stay in this repo, per crawlkit's boundary rules.
 
 ## 5. Source adapters (`internal/source.Adapter`; registered in `internal/adapters/registry`)
 

@@ -53,6 +53,32 @@ meetcrawl search "quarterly planning"
 
 `--source all` takes no `--source-db`, `--fixture` or `--source-dir`. It includes export-file only when `source_dir` is set under `[export_file]` in the config.
 
+## Back up and recover locally
+
+Finish syncing and indexing before taking a backup. Pause other writers during backup and restore. Each database is captured separately, including committed WAL data.
+
+```sh
+meetcrawl sync --source all
+meetcrawl index
+meetcrawl backup
+meetcrawl backup list
+meetcrawl backup verify
+```
+
+Save the printed key file separately in a secure place. Copy the printed backup directory to a separate drive for protection against disk loss. **Losing the key makes recovery impossible.** The first backup creates the key. Each backup verifies a new encrypted snapshot and keeps earlier snapshots. There is no automatic upload or pruning.
+
+On a fresh installation, before running `init`, use the saved paths. Verify and restore select the latest snapshot unless you add `--snapshot ID`.
+
+```sh
+meetcrawl restore --repo /path/to/backups --key /secure/recovery.agekey
+meetcrawl status
+meetcrawl index --reuse-calendar
+```
+
+The restored index is immediately searchable. The optional last command rebuilds offline using saved Calendar associations for unchanged records. Restore uses default database locations, preserves privacy rules and the MCP restricted allowlist, and refuses existing databases or config. Reconnect sources separately. Keep using the saved key for subsequent backups of that repository.
+
+Sync keeps previously seen records even if a later scan omits them. Edits replace the searchable version. Previous states stay in each archive’s `artifact_revisions` table. The `originals` table keeps supported export files and Gemini document exports byte for byte from the first sync with this version. Other adapters preserve the meeting data they ingest. Provider accounts, OAuth files, external attachment links’ targets, source application databases and unsynced material are outside the backup. Use only trusted backups and protect both live databases and original documents as private data.
+
 ## Upgrading from v0.1.4 or earlier
 
 1. Stop the MCP server and review `[mcp] restricted_allowlist` before rebuilding. Set it to `[]` if you want to review access from scratch.

@@ -73,7 +73,7 @@ func collectCalendarEvents(rows []crawler.Row) ([]calendar.Event, []time.Time) {
 			window := row.Occurrence()
 			start := window.Start.UTC()
 			if current == nil || !current.Contains(start) || (row.Scheduled != nil && !current.Start.Equal(start)) {
-				events = append(events, calendar.Event{ICalUID: uid, Start: start, End: window.End, OriginalStart: window.OriginalStart})
+				events = append(events, calendar.Event{ICalUID: uid, Start: start})
 				current = &events[len(events)-1]
 			}
 			if window.End.After(current.End) {
@@ -90,11 +90,6 @@ func meetingIDForRow(row crawler.Row, start time.Time, events []calendar.Event) 
 		return calendarMeetingID(strings.TrimSpace(row.Occurrence().ICalUID), start)
 	}
 	if ev := enrich.MatchEvent(crawler.Row{WindowStart: row.WindowStart}, events); ev != nil {
-		if !ev.OriginalStart.IsZero() {
-			payload := "calendar-occurrence-original-v1|" + strings.TrimSpace(ev.ICalUID) + "|" + ev.OriginalStart.UTC().Format(time.RFC3339)
-			sum := sha256.Sum256([]byte(payload))
-			return hex.EncodeToString(sum[:]), nil
-		}
 		return calendarMeetingID(ev.ICalUID, ev.Start)
 	}
 	return adhocMeetingID(row)

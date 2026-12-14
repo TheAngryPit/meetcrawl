@@ -25,9 +25,9 @@ func MatchEvent(row crawler.Row, events []calendar.Event) *calendar.Event {
 		var priority int
 		switch {
 		case hint != "" && ev.ID == hint:
+			priority = 5
+		case hint != "" && ev.ICalUID == hint:
 			priority = 4
-		case hint != "" && (ev.ICalUID != hint || !ev.Contains(row.WindowStart)):
-			continue
 		case fileID != "" && slices.Contains(ev.AttachmentFileIDs, fileID):
 			priority = 3
 		case link != "" && ev.HangoutLink == link:
@@ -42,6 +42,11 @@ func MatchEvent(row crawler.Row, events []calendar.Event) *calendar.Event {
 			best = ev
 			bestPriority = priority
 		}
+	}
+	// A known series with a missing date must not fall through to an
+	// unrelated meeting at the same time. Unknown hints can still use time.
+	if best != nil && hint == best.ICalUID && hint != best.ID && !best.Contains(row.WindowStart) {
+		return nil
 	}
 	return best
 }

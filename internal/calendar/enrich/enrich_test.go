@@ -55,11 +55,66 @@ func TestMatchByMeetHangoutLink(t *testing.T) {
 		Source:      source.KindExportFile,
 		SourceID:    "sha256:synthetic-txt-id",
 		MeetLink:    "https://meet.google.com/krr-xxzz-qqq",
-		WindowStart: time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC),
+		WindowStart: syntheticEvents[0].Start.Add(5 * time.Minute),
 	}
 	ev := enrich.MatchEvent(row, syntheticEvents)
 	if ev == nil || ev.ICalUID != "cal-synthetic-001" {
 		t.Fatalf("MatchEvent() = %#v, want hangout match", ev)
+	}
+}
+
+func TestReusableMeetLinkDoesNotMatchOutsideEvent(t *testing.T) {
+	t.Parallel()
+	row := crawler.Row{
+		Source:      source.KindExportFile,
+		SourceID:    "sha256:synthetic-txt-id",
+		MeetLink:    syntheticEvents[0].HangoutLink,
+		WindowStart: syntheticEvents[0].Start.AddDate(0, 0, 7),
+	}
+	if ev := enrich.MatchEvent(row, syntheticEvents); ev != nil {
+		t.Fatalf("MatchEvent() = %#v, want nil for a reusable Meet link without time overlap", ev)
+	}
+}
+
+func TestDriveAttachmentMatchesOnlyGeminiAndMayArriveLate(t *testing.T) {
+	t.Parallel()
+	event := syntheticEvents[0]
+	event.Start = event.Start.AddDate(0, 1, 0)
+	event.End = event.End.AddDate(0, 1, 0)
+	grain := crawler.Row{
+		Source:      source.KindGrain,
+		SourceID:    event.AttachmentFileIDs[0],
+		WindowStart: syntheticEvents[0].Start,
+	}
+	if ev := enrich.MatchEvent(grain, []calendar.Event{event}); ev != nil {
+		t.Fatalf("Grain MatchEvent() = %#v, want nil for Drive-only attachment evidence", ev)
+	}
+	gemini := crawler.Row{
+		Source:      source.KindGMeetGemini,
+		SourceID:    event.AttachmentFileIDs[0] + "#transcript",
+		WindowStart: syntheticEvents[0].Start,
+	}
+	if ev := enrich.MatchEvent(gemini, []calendar.Event{event}); ev == nil || ev.ID != event.ID {
+		t.Fatalf("Gemini MatchEvent() = %#v, want delayed attachment match %q", ev, event.ID)
+	}
+}
+
+func TestExactEventIDSelectsOccurrenceDespiteTimeMismatch(t *testing.T) {
+	t.Parallel()
+	first := syntheticEvents[0]
+	second := first
+	second.ID = "cal-event-002"
+	second.ICalUID = "cal-synthetic-002"
+	second.Start = first.Start.AddDate(0, 0, 7)
+	second.End = first.End.AddDate(0, 0, 7)
+	row := crawler.Row{
+		Source:       source.KindOpenWhispr,
+		CalendarICal: second.ID,
+		WindowStart:  first.Start.Add(5 * time.Minute),
+	}
+	ev := enrich.MatchEvent(row, []calendar.Event{first, second})
+	if ev == nil || ev.ID != second.ID {
+		t.Fatalf("MatchEvent() = %#v, want exact event %q", ev, second.ID)
 	}
 }
 

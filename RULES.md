@@ -7,6 +7,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | Rule | Enforced by | Past mistake it caught |
 |---|---|---|
 | A partial sync retains missing items. Restoring a verified encrypted snapshot preserves current data, revisions and originals. Corruption and existing destinations stop recovery. | `scripts/check_recovery.py` in `scripts/proof.sh`, `TestCommittedWALAndMultipleChunks` | A later export omitted a file and erased its only archived copy. |
+| Only a Gemini document ID can match a Calendar Drive attachment. A reused Meet link needs time overlap. | `scripts/check_calendar_scope.py` and `TestReusableMeetLinkDoesNotMatchOutsideEvent` | An unrelated attachment with the same ID moved a Grain meeting to the wrong date. |
 | `go.mod` and `go.sum` are tidy. | `make tidy-check` | none recorded |
 | Go files are gofmt-formatted. | `make fmt` | none recorded |
 | `go vet` is clean. | `make vet` | none recorded |

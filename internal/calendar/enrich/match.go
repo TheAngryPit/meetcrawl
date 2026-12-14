@@ -6,6 +6,7 @@ import (
 
 	"github.com/TheAngryPit/meetcrawl/internal/calendar"
 	"github.com/TheAngryPit/meetcrawl/internal/index/crawler"
+	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
 // MatchEvent picks the strongest match, then resolves repeated cues by time.
@@ -28,9 +29,9 @@ func MatchEvent(row crawler.Row, events []calendar.Event) *calendar.Event {
 			priority = 5
 		case hint != "" && ev.ICalUID == hint:
 			priority = 4
-		case fileID != "" && slices.Contains(ev.AttachmentFileIDs, fileID):
+		case row.Source == source.KindGMeetGemini && fileID != "" && slices.Contains(ev.AttachmentFileIDs, fileID):
 			priority = 3
-		case link != "" && ev.HangoutLink == link:
+		case link != "" && ev.HangoutLink == link && ev.Contains(row.WindowStart):
 			priority = 2
 		case ev.Contains(row.WindowStart):
 			priority = 1

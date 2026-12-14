@@ -51,13 +51,20 @@ func TestMatchByMeetAttachment(t *testing.T) {
 
 func TestMatchByMeetHangoutLink(t *testing.T) {
 	t.Parallel()
+	other := calendar.Event{
+		ID:          "cal-event-other",
+		ICalUID:     "cal-other-series",
+		Start:       syntheticEvents[0].Start,
+		End:         syntheticEvents[0].End,
+		HangoutLink: "https://meet.google.com/other-room",
+	}
 	row := crawler.Row{
 		Source:      source.KindExportFile,
 		SourceID:    "sha256:synthetic-txt-id",
 		MeetLink:    "https://meet.google.com/krr-xxzz-qqq",
 		WindowStart: syntheticEvents[0].Start.Add(5 * time.Minute),
 	}
-	ev := enrich.MatchEvent(row, syntheticEvents)
+	ev := enrich.MatchEvent(row, append(syntheticEvents, other))
 	if ev == nil || ev.ICalUID != "cal-synthetic-001" {
 		t.Fatalf("MatchEvent() = %#v, want hangout match", ev)
 	}

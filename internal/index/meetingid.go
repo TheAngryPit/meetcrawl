@@ -31,8 +31,8 @@ func AssignMeetingIDs(rows []crawler.Row) (map[int]string, error) {
 func collectCalendarEvents(rows []crawler.Row) ([]calendar.Event, []time.Time) {
 	byUID := make(map[string][]int)
 	for i, row := range rows {
-		uid := strings.TrimSpace(row.CalendarICal)
-		if uid != "" && !row.WindowStart.IsZero() {
+		uid := strings.TrimSpace(row.Occurrence().ICalUID)
+		if uid != "" && !row.Occurrence().Start.IsZero() {
 			byUID[uid] = append(byUID[uid], i)
 		}
 	}
@@ -40,18 +40,19 @@ func collectCalendarEvents(rows []crawler.Row) ([]calendar.Event, []time.Time) {
 	var events []calendar.Event
 	for uid, indices := range byUID {
 		slices.SortFunc(indices, func(i, j int) int {
-			return rows[i].WindowStart.Compare(rows[j].WindowStart)
+			return rows[i].Occurrence().Start.Compare(rows[j].Occurrence().Start)
 		})
 		var current *calendar.Event
 		for _, i := range indices {
 			row := rows[i]
-			start := row.WindowStart.UTC()
-			if current == nil || !current.Contains(start) || (row.CalendarLinked && !current.Start.Equal(start)) {
+			window := row.Occurrence()
+			start := window.Start.UTC()
+			if current == nil || !current.Contains(start) || (row.Scheduled != nil && !current.Start.Equal(start)) {
 				events = append(events, calendar.Event{ICalUID: uid, Start: start})
 				current = &events[len(events)-1]
 			}
-			if row.WindowEnd.After(current.End) {
-				current.End = row.WindowEnd
+			if window.End.After(current.End) {
+				current.End = window.End
 			}
 			starts[i] = current.Start
 		}
@@ -61,7 +62,7 @@ func collectCalendarEvents(rows []crawler.Row) ([]calendar.Event, []time.Time) {
 
 func meetingIDForRow(row crawler.Row, start time.Time, events []calendar.Event) (string, error) {
 	if !start.IsZero() {
-		return calendarMeetingID(strings.TrimSpace(row.CalendarICal), start)
+		return calendarMeetingID(strings.TrimSpace(row.Occurrence().ICalUID), start)
 	}
 	if ev := enrich.MatchEvent(crawler.Row{WindowStart: row.WindowStart}, events); ev != nil {
 		return calendarMeetingID(ev.ICalUID, ev.Start)

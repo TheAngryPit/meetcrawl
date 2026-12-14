@@ -45,7 +45,7 @@ rule() { printf 's/rules = \\[\\]/rules = [{%s}]/' "$1"; }
 
 index_db() { find "$HOME_DIR" -path '*meetcrawl/meetcrawl.db'; }
 
-classes() { sqlite3 "$(index_db)" "select privacy_class || ':' || count(*) from meetings group by privacy_class;"; }
+classes() { sqlite3 "$(index_db)" "select privacy_class || ':' || count(*) from meetings group by privacy_class order by privacy_class;"; }
 
 mcp_call() {
   local tool="$1" args="$2" reply pid
@@ -121,6 +121,15 @@ run sync --source grain --fixture "$grain" >/dev/null
 expect_index offset restricted:1 none
 starts="$(sqlite3 "$(index_db)" 'select count(distinct window_start) from content_sources;')"
 [[ "$starts" == 2 ]] || fail "offset: expected two distinct recording starts"
+
+init_home weekly
+configure weekly "$(rule 'source = "grain", class = "restricted"')"
+sed 's/2026-01-15/2026-01-22/g' "$REPO_ROOT/testdata/fixtures/grain/supported/manifest.json" >"$grain/manifest.json"
+run sync --source openwhispr --source-db "$REPO_ROOT/testdata/fixtures/openwhispr/supported/transcriptions.db" >/dev/null
+run sync --source grain --fixture "$grain" >/dev/null
+run index --calendar-fixture "$REPO_ROOT/testdata/fixtures/calendar/synthetic" >/dev/null 2>&1 || fail "weekly: index failed"
+[[ "$(classes)" == $'private:1\nrestricted:1' ]] || fail "weekly: partial calendar joined separate weeks"
+echo "[privacy] ok weekly: separate private and restricted occurrences"
 
 new_home title-regex
 configure title-regex "$(rule 'title_regex = "x", class = "restricted"')"

@@ -8,17 +8,10 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/index/crawler"
 )
 
-const (
-	hangoutMatch = 1 << iota
-	attachmentMatch
-	uidMatch
-	instanceMatch
-)
-
 // MatchEvent picks the strongest match, then resolves repeated cues by time.
 func MatchEvent(row crawler.Row, events []calendar.Event) *calendar.Event {
 	hint := strings.TrimSpace(row.CalendarICal)
-	fileID := attachmentDriveFileID(row)
+	fileID, _, _ := strings.Cut(strings.TrimSpace(row.SourceID), "#")
 	link := strings.TrimSpace(row.MeetLink)
 
 	var best *calendar.Event
@@ -28,8 +21,20 @@ func MatchEvent(row crawler.Row, events []calendar.Event) *calendar.Event {
 		if ev.Start.IsZero() || strings.TrimSpace(ev.ICalUID) == "" {
 			continue
 		}
-		priority := matchPriority(ev, hint, fileID, link)
-		if priority == 0 && !ev.Contains(row.WindowStart) {
+		// A series UID recurs. Only an instance ID identifies a particular date.
+		var priority int
+		switch {
+		case hint != "" && ev.ID == hint:
+			priority = 4
+		case hint != "" && (ev.ICalUID != hint || !ev.Contains(row.WindowStart)):
+			continue
+		case fileID != "" && slices.Contains(ev.AttachmentFileIDs, fileID):
+			priority = 3
+		case link != "" && ev.HangoutLink == link:
+			priority = 2
+		case ev.Contains(row.WindowStart):
+			priority = 1
+		default:
 			continue
 		}
 		if best == nil || priority > bestPriority ||
@@ -39,27 +44,4 @@ func MatchEvent(row crawler.Row, events []calendar.Event) *calendar.Event {
 		}
 	}
 	return best
-}
-
-func matchPriority(ev *calendar.Event, hint, fileID, link string) int {
-	var priority int
-	if hint != "" && ev.ID == hint {
-		priority |= instanceMatch
-	}
-	if hint != "" && ev.ICalUID == hint {
-		priority |= uidMatch
-	}
-	if fileID != "" && slices.Contains(ev.AttachmentFileIDs, fileID) {
-		priority |= attachmentMatch
-	}
-	if link != "" && ev.HangoutLink == link {
-		priority |= hangoutMatch
-	}
-	return priority
-}
-
-// attachmentDriveFileID returns a Drive file id when the adapter encoded one in source_id (prefix before "#").
-func attachmentDriveFileID(row crawler.Row) string {
-	fileID, _, _ := strings.Cut(strings.TrimSpace(row.SourceID), "#")
-	return fileID
 }

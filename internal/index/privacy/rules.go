@@ -43,7 +43,7 @@ func (c Config) ClassFor(row crawler.Row) source.PrivacyClass {
 		if rule.Source != "" && rule.Source != row.Source {
 			continue
 		}
-		if rule.CalendarICal != "" && rule.CalendarICal != row.CalendarICal {
+		if rule.CalendarICal != "" && rule.CalendarICal != row.Occurrence().ICalUID {
 			continue
 		}
 		return rule.Class

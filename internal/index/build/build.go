@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/registry"
+	"github.com/TheAngryPit/meetcrawl/internal/calendar"
 	"github.com/TheAngryPit/meetcrawl/internal/calendar/enrich"
 	calprovider "github.com/TheAngryPit/meetcrawl/internal/calendar/provider"
 	"github.com/TheAngryPit/meetcrawl/internal/index"
@@ -67,10 +68,6 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("index: calendar enrichment: %w", err)
 	}
-	recorded := make([]recorderFacts, len(rows))
-	for i, row := range rows {
-		recorded[i] = recorderFacts{start: row.WindowStart, end: row.WindowEnd, participants: row.Participants}
-	}
 	enrich.ApplyRows(rows, events)
 	meetingIDs, err := index.AssignMeetingIDs(rows)
 	if err != nil {
@@ -79,7 +76,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	for i := range rows {
 		rows[i].Privacy = opts.Privacy.ClassFor(rows[i])
 	}
-	meetings, contents, err := assemble(rows, recorded, meetingIDs)
+	meetings, contents, err := assemble(rows, meetingIDs)
 	if err != nil {
 		return Result{}, err
 	}
@@ -105,15 +102,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	}, nil
 }
 
-// recorderFacts are what the recorder itself reported, taken before calendar
-// enrichment replaces the window with the scheduled event's and fills a missing
-// roster with an attendee count.
-type recorderFacts struct {
-	start, end   time.Time
-	participants string
-}
-
-func assemble(rows []crawler.Row, recorded []recorderFacts, meetingIDs map[int]string) ([]archive.MeetingRecord, []archive.ContentRecord, error) {
+func assemble(rows []crawler.Row, meetingIDs map[int]string) ([]archive.MeetingRecord, []archive.ContentRecord, error) {
 	byMeeting := map[string][]int{}
 	for i := range rows {
 		id := meetingIDs[i]
@@ -180,9 +169,9 @@ func assemble(rows []crawler.Row, recorded []recorderFacts, meetingIDs map[int]s
 					SourceRevision: row.SourceRevision,
 					ProvenanceHash: row.ProvenanceHash,
 					Fidelity:       row.Fidelity,
-					WindowStart:    formatUTC(recorded[idx].start),
-					WindowEnd:      formatUTC(recorded[idx].end),
-					Participants:   recorded[idx].participants,
+					WindowStart:    formatUTC(row.WindowStart),
+					WindowEnd:      formatUTC(row.WindowEnd),
+					Participants:   row.Participants,
 				})
 			}
 			contents = append(contents, content)
@@ -208,25 +197,14 @@ func calendarFields(meetingID string, rows []crawler.Row) (string, string) {
 	if strings.HasPrefix(meetingID, "adhoc:") {
 		return "", ""
 	}
-	var ical string
-	var start time.Time
+	var earliest calendar.Event
 	for _, row := range rows {
-		if row.CalendarICal == "" || row.WindowStart.IsZero() {
-			continue
-		}
-		if ical == "" {
-			ical = row.CalendarICal
-			start = row.WindowStart
-			continue
-		}
-		if row.WindowStart.Before(start) {
-			start = row.WindowStart
+		ev := row.Occurrence()
+		if ev.ICalUID != "" && !ev.Start.IsZero() && (earliest.Start.IsZero() || ev.Start.Before(earliest.Start)) {
+			earliest = ev
 		}
 	}
-	if ical == "" {
-		return "", ""
-	}
-	return ical, start.UTC().Format(time.RFC3339)
+	return earliest.ICalUID, formatUTC(earliest.Start)
 }
 
 func bestContentFidelity(idxs []int, rows []crawler.Row) source.Fidelity {

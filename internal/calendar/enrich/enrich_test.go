@@ -198,3 +198,21 @@ func TestRecurringEventSignalsSelectOccurrence(t *testing.T) {
 		})
 	}
 }
+
+func TestPartialCalendarKeepsRecordingFacts(t *testing.T) {
+	t.Parallel()
+	ev := syntheticEvents[0]
+	next := ev.Start.AddDate(0, 0, 7)
+	other := calendar.Event{ICalUID: "unrelated", Start: next, End: next.Add(time.Hour)}
+	rows := []crawler.Row{
+		{CalendarICal: ev.ICalUID, WindowStart: ev.Start.Add(time.Minute)},
+		{CalendarICal: ev.ICalUID, WindowStart: next},
+	}
+	enrich.ApplyRows(rows, []calendar.Event{ev, other})
+	if rows[0].Scheduled == nil || !rows[0].WindowStart.Equal(ev.Start.Add(time.Minute)) || rows[0].Participants != "" {
+		t.Errorf("calendar replaced recorder facts: %+v", rows[0])
+	}
+	if rows[1].Scheduled != nil || !rows[1].WindowStart.Equal(next) || rows[1].CalendarICal != ev.ICalUID {
+		t.Errorf("missing occurrence reassigned: %+v", rows[1])
+	}
+}

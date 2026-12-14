@@ -96,7 +96,10 @@ func check(ctx context.Context, name, path string) error {
 	case "reads":
 		table = "read_log"
 	}
-	return db.QueryRowContext(ctx, "SELECT name FROM sqlite_schema WHERE type='table' AND name=?", table).Scan(&result)
+	if err := db.QueryRowContext(ctx, "SELECT name FROM sqlite_schema WHERE type='table' AND name=?", table).Scan(&result); err != nil {
+		return err
+	}
+	return checkContents(ctx, db, name)
 }
 
 const block = 4 << 20
@@ -411,6 +414,9 @@ func checkCoverage(ctx context.Context, index string, dbs map[string][]string) e
 		}
 		if len(dbs[name]) == 0 {
 			return fmt.Errorf("missing indexed archive %q: check configured paths", name)
+		}
+		if err := checkSourceLinks(ctx, index, name); err != nil {
+			return err
 		}
 	}
 	return rows.Err()

@@ -20,7 +20,8 @@ func TestCommittedWALAndMultipleChunks(t *testing.T) {
 	defer db.Close()
 	ctx := t.Context()
 	_, err = db.ExecContext(ctx, `pragma journal_mode=wal; pragma wal_autocheckpoint=0;
- create table artifacts(content blob); insert into artifacts values(zeroblob(4500000))`)
+ create table artifacts(normalized_text text, content_hash text);
+ create table padding(content blob); insert into padding values(zeroblob(4500000))`)
 	if err != nil {
 		t.Fatal(err)
 	}

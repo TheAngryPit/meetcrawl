@@ -134,7 +134,33 @@ def check_segment_edits(root):
     assert len(run(fresh, "search", "standup")["hits"]) == 1
 
 
+def check_inconsistent_sources(root):
+    live, alternate = root / "configured", root / "override"
+    for home in (live, alternate):
+        run(home, "init")
+        folder = home / "input"
+        folder.mkdir()
+        (folder / "same.txt").write_text("Synthetic " + home.name)
+        run(home, "sync", "--source", "export-file", "--source-dir", str(folder))
+
+    other, = alternate.rglob("exportcrawl.db")
+    run(live, "index", "--export-file-db", str(other))
+    assert run(live, "search", "override")["hits"]
+    run(live, "backup", fail=True)
+    assert not run(live, "backup", "list")
+
+    run(live, "index")
+    good = run(live, "backup")
+    db, = live.rglob("exportcrawl.db")
+    with sqlite3.connect(db) as conn:
+        conn.execute("update originals set content=?", (b"incorrect synthetic bytes",))
+    run(live, "backup", fail=True)
+    assert run(live, "backup", "list") == [good["snapshot"]]
+    run(live, "backup", "verify")
+
+
 with tempfile.TemporaryDirectory() as work:
+    check_inconsistent_sources(Path(work))
     check(Path(work))
     check_segment_edits(Path(work))
     check_all_sources(Path(work))

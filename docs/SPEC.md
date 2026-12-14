@@ -52,6 +52,14 @@ Local backup uses CrawlKit age identities and encrypted, compressed shards. Each
 
 Sync keeps absent records and stores superseded artifact states in `artifact_revisions`. Supported export-file and Gemini document bytes are retained in `originals`. OpenWhispr retains text and supported segment fields. The API adapters retain JSON arrays of their parsed transcript segments before search normalization. Use typed fields only, never raw response envelopes or source databases. The source ID, revision and SHA-256 of the retained bytes identify each record. Store it in the same transaction as the artifact, even if normalized text is unchanged. History stays outside the search index and MCP. An explicit `index --reuse-calendar` uses the prior index’s occurrence IDs and start times for matching source identities and provenance hashes without contacting Calendar. Provider parsing, schemas and privacy policy stay in this repo, per crawlkit's boundary rules.
 
+### Captured files
+
+An adapter can implement `SyncFiles` for an explicit, independent `sync --source NAME --files` run. The export-file adapter requires a dedicated `--source-dir`. It reads regular media, image and PDF files at the top level, rejects links and checks signatures. File-only records are valid. They create no text, index identity or MCP tool. Capturing existing files does not record or transcribe audio.
+
+The adapter supplies typed metadata and bytes, never instructions to follow links from meeting content. A private unlinked temporary file holds at most 16 GiB while the importer checks length and SHA-256. A transaction commits one object in 256 KiB chunks and a reference keyed by source ID, asset ID, revision and digest. Files share objects within a source archive. A later error preserves earlier commits. File attempts have separate counts, including unavailable and invalid items. An interrupted run stays unfinished. Older archives have unknown file coverage.
+
+The recovery verifier checks reference integrity, chunk order, byte count and digest. `backup export --source NAME --out NEW_DIR` materializes all verified originals and file versions from a quiescent local archive in a private directory. Only generated file paths are used. The plaintext manifest is published last. Check for the manifest before using the export.
+
 ## 5. Source adapters (`internal/source.Adapter`; registered in `internal/adapters/registry`)
 
 Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv, pocket) skips a meeting without a transcript (an empty one, or a 404 on its first transcript request) and counts it in the sync result. When no meeting has one, the sync fails and the archive stays as it was.

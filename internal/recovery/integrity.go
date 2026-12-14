@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path/filepath"
 
+	"github.com/TheAngryPit/meetcrawl/internal/material"
 	ck "github.com/openclaw/crawlkit/backup"
 )
 
@@ -45,7 +46,7 @@ func checkContents(ctx context.Context, db *sql.DB, name string) error {
 			}
 		}
 	}
-	return nil
+	return material.Each(ctx, db, nil)
 }
 
 func checkHashes(ctx context.Context, db *sql.DB, table, column string) error {

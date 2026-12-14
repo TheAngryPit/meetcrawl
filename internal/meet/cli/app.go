@@ -28,9 +28,11 @@ Usage:
 Commands:
   init       Create config, reads.db schema, and data directories
   backup     [list|verify] [--repo DIR] [--key FILE] [--snapshot ID]
+             export --source NAME --out NEW_DIR writes private plaintext copies
   restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database
   sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket)
+             --files --source export-file --source-dir DIR imports recordings and attachments only
   index      Rebuild meetcrawl.db from registered source archives (optional --calendar-fixture or --reuse-calendar;
              per-source archive overrides: --openwhispr-db / --whispcrawl-db, --gmeet-db /
              --gmeetcrawl-db, --export-file-db / --exportcrawl-db)
@@ -219,6 +221,11 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 		SourceDB:   trimFlag(args, "--source-db"),
 		FixtureDir: trimFlag(args, "--fixture"),
 		SourceDir:  trimFlag(args, "--source-dir"),
+	}
+	for _, arg := range args {
+		if arg == "--files" || strings.HasPrefix(arg, "--files=") {
+			return runFiles(ctx, w, flags, deps, args)
+		}
 	}
 	if syncAll {
 		if opts != (registry.SyncOptions{}) {

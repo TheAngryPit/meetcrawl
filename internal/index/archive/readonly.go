@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	ckstore "github.com/openclaw/crawlkit/store"
@@ -49,6 +50,26 @@ func (s *ReadOnlyStore) Close() error {
 		return nil
 	}
 	return s.inner.Close()
+}
+
+func (s *ReadOnlyStore) Status(ctx context.Context) (Status, error) {
+	status := Status{DBPath: s.inner.Path()}
+	var last sql.NullString
+	err := s.inner.DB().QueryRowContext(ctx, `
+select (select count(*) from meetings),
+       (select count(*) from meeting_contents),
+       (select count(*) from content_sources),
+       (select max(finished_at) from index_runs)
+`).Scan(&status.Meetings, &status.Contents, &status.Sources, &last)
+	if err != nil {
+		return Status{}, err
+	}
+	if last.Valid {
+		if ts, err := time.Parse(time.RFC3339Nano, last.String); err == nil {
+			status.LastIndex = ts
+		}
+	}
+	return status, nil
 }
 
 type MeetingSummary struct {
@@ -109,6 +130,22 @@ func participantsJSON(raw string) json.RawMessage {
 }
 
 func (s *ReadOnlyStore) Search(ctx context.Context, query string, limit int, allow RestrictedAllowlist) ([]SearchHit, error) {
+	filter, args := privacyFilterSQL(allow, "m")
+	return s.search(ctx, query, limit, filter, args)
+}
+
+func (s *ReadOnlyStore) SearchOwner(ctx context.Context, query string, limit int) ([]SearchHit, error) {
+	var indexed bool
+	if err := s.inner.DB().QueryRowContext(ctx, `select exists(select 1 from index_runs)`).Scan(&indexed); err != nil {
+		return nil, err
+	}
+	if !indexed {
+		return nil, fmt.Errorf("index database %s has no completed run (run meetcrawl index)", s.inner.Path())
+	}
+	return s.search(ctx, query, limit, "1 = 1", nil)
+}
+
+func (s *ReadOnlyStore) search(ctx context.Context, query string, limit int, filter string, args []any) ([]SearchHit, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -116,7 +153,6 @@ func (s *ReadOnlyStore) Search(ctx context.Context, query string, limit int, all
 	if ftsQuery == "" {
 		return nil, fmt.Errorf("empty search query")
 	}
-	filter, args := privacyFilterSQL(allow, "m")
 	args = append([]any{ftsQuery}, args...)
 	args = append(args, limit)
 	rows, err := s.inner.DB().QueryContext(ctx, fmt.Sprintf(`

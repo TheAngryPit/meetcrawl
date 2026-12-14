@@ -153,8 +153,6 @@ func TestOlderIndexStaysRefusedUntilItIsRebuilt(t *testing.T) {
 	}
 	refused("on a v1 index")
 
-	// meetcrawl status and search open the store for writing. That must not
-	// make the old rows look current.
 	store, err := archive.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("Open(v1 index) = %v", err)

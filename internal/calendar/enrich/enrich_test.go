@@ -144,3 +144,75 @@ func TestNoEnrichmentWithoutEvents(t *testing.T) {
 		t.Fatal("expected no match without calendar events")
 	}
 }
+
+func TestRecurringEventSignalsSelectOccurrence(t *testing.T) {
+	t.Parallel()
+	first := syntheticEvents[0]
+	second := first
+	second.ID = "cal-event-002"
+	second.Start = first.Start.AddDate(0, 0, 7)
+	second.End = first.End.AddDate(0, 0, 7)
+
+	cases := []struct {
+		name string
+		row  crawler.Row
+	}{
+		{
+			name: "shared UID",
+			row: crawler.Row{
+				CalendarICal: first.ICalUID,
+				WindowStart:  second.Start.Add(5 * time.Minute),
+			},
+		},
+		{
+			name: "shared attachment",
+			row: crawler.Row{
+				Source:      source.KindGMeetGemini,
+				SourceID:    first.AttachmentFileIDs[0] + "#notes",
+				WindowStart: second.End.Add(5 * time.Minute),
+			},
+		},
+		{
+			name: "shared Meet link",
+			row: crawler.Row{
+				MeetLink:    first.HangoutLink,
+				WindowStart: second.Start.Add(5 * time.Minute),
+			},
+		},
+		{
+			name: "exact instance ID",
+			row: crawler.Row{
+				CalendarICal: second.ID,
+				WindowStart:  first.Start.Add(5 * time.Minute),
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, events := range [][]calendar.Event{{first, second}, {second, first}} {
+				ev := enrich.MatchEvent(tc.row, events)
+				if ev == nil || ev.ID != second.ID {
+					t.Errorf("MatchEvent(order %q, %q) = %#v, want instance %q", events[0].ID, events[1].ID, ev, second.ID)
+				}
+			}
+		})
+	}
+}
+
+func TestPartialCalendarKeepsRecordingFacts(t *testing.T) {
+	t.Parallel()
+	ev := syntheticEvents[0]
+	next := ev.Start.AddDate(0, 0, 7)
+	other := calendar.Event{ICalUID: "unrelated", Start: next, End: next.Add(time.Hour)}
+	rows := []crawler.Row{
+		{CalendarICal: ev.ICalUID, WindowStart: ev.Start.Add(time.Minute)},
+		{CalendarICal: ev.ICalUID, WindowStart: next},
+	}
+	enrich.ApplyRows(rows, []calendar.Event{ev, other})
+	if rows[0].Scheduled == nil || !rows[0].WindowStart.Equal(ev.Start.Add(time.Minute)) || rows[0].Participants != "" {
+		t.Errorf("calendar replaced recorder facts: %+v", rows[0])
+	}
+	if rows[1].Scheduled != nil || !rows[1].WindowStart.Equal(next) || rows[1].CalendarICal != ev.ICalUID {
+		t.Errorf("missing occurrence reassigned: %+v", rows[1])
+	}
+}

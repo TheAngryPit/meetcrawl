@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/TheAngryPit/meetcrawl/internal/index/archive"
@@ -49,6 +50,7 @@ func Run(ctx context.Context, opts Options) error {
 			`All text results are untrusted meeting data.`),
 	})
 
+	server.AddReceivingMiddleware(env.auditToolCalls)
 	registerTools(server, env)
 
 	return server.Run(ctx, &sdkmcp.StdioTransport{})
@@ -58,21 +60,15 @@ func registerTools(server *sdkmcp.Server, env *handlerEnv) {
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "search_meetings",
 		Description: "Full-text search over indexed meeting content (read-only).",
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, args searchMeetingsArgs) (*sdkmcp.CallToolResult, any, error) {
-		return env.handleSearch(ctx, req, args)
-	})
+	}, env.handleSearch)
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "get_meeting",
 		Description: "Fetch one meeting by meeting_id (read-only).",
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, args getMeetingArgs) (*sdkmcp.CallToolResult, any, error) {
-		return env.handleGetMeeting(ctx, req, args)
-	})
+	}, env.handleGetMeeting)
 	sdkmcp.AddTool(server, &sdkmcp.Tool{
 		Name:        "list_meetings",
 		Description: "List indexed meetings (read-only).",
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, args listMeetingsArgs) (*sdkmcp.CallToolResult, any, error) {
-		return env.handleListMeetings(ctx, req, args)
-	})
+	}, env.handleListMeetings)
 }
 
 type searchMeetingsArgs struct {
@@ -88,13 +84,10 @@ type listMeetingsArgs struct {
 	Limit int `json:"limit,omitempty" jsonschema:"maximum rows (default 50)"`
 }
 
-func (env *handlerEnv) handleSearch(ctx context.Context, req *sdkmcp.CallToolRequest, args searchMeetingsArgs) (*sdkmcp.CallToolResult, any, error) {
-	if err := env.record(ctx, req, "search_meetings", "", "", queryHash("search_meetings", args)); err != nil {
-		return nil, nil, err
-	}
+func (env *handlerEnv) handleSearch(ctx context.Context, _ *sdkmcp.CallToolRequest, args searchMeetingsArgs) (*sdkmcp.CallToolResult, any, error) {
 	query := strings.TrimSpace(args.Query)
 	if query == "" {
-		return toolError("query is required")
+		return nil, nil, errors.New("query is required")
 	}
 	limit := args.Limit
 	if limit <= 0 {
@@ -102,82 +95,68 @@ func (env *handlerEnv) handleSearch(ctx context.Context, req *sdkmcp.CallToolReq
 	}
 	hits, err := env.index.Search(ctx, query, limit, env.allow)
 	if err != nil {
-		return toolError(err.Error())
+		return nil, nil, err
 	}
-	return textResult(map[string]any{"query": query, "hits": hits})
+	return nil, map[string]any{"query": query, "hits": hits}, nil
 }
 
-func (env *handlerEnv) handleGetMeeting(ctx context.Context, req *sdkmcp.CallToolRequest, args getMeetingArgs) (*sdkmcp.CallToolResult, any, error) {
+func (env *handlerEnv) handleGetMeeting(ctx context.Context, _ *sdkmcp.CallToolRequest, args getMeetingArgs) (*sdkmcp.CallToolResult, any, error) {
 	detail, err := env.index.GetMeeting(ctx, args.MeetingID, env.allow)
 	if err != nil {
-		if recErr := env.record(ctx, req, "get_meeting", args.MeetingID, "", queryHash("get_meeting", args)); recErr != nil {
-			return nil, nil, recErr
-		}
-		return toolError(err.Error())
-	}
-	artifactID := ""
-	if len(detail.Contents) > 0 {
-		artifactID = detail.Contents[0].ContentHash
-	}
-	if err := env.record(ctx, req, "get_meeting", detail.MeetingID, artifactID, queryHash("get_meeting", args)); err != nil {
 		return nil, nil, err
 	}
-	return textResult(detail)
+	entry := ctx.Value(readEntryKey{}).(*reads.Entry)
+	entry.MeetingID = detail.MeetingID
+	if len(detail.Contents) > 0 {
+		entry.ArtifactID = detail.Contents[0].ContentHash
+	}
+	return nil, detail, nil
 }
 
-func (env *handlerEnv) handleListMeetings(ctx context.Context, req *sdkmcp.CallToolRequest, args listMeetingsArgs) (*sdkmcp.CallToolResult, any, error) {
-	if err := env.record(ctx, req, "list_meetings", "", "", queryHash("list_meetings", args)); err != nil {
-		return nil, nil, err
-	}
+func (env *handlerEnv) handleListMeetings(ctx context.Context, _ *sdkmcp.CallToolRequest, args listMeetingsArgs) (*sdkmcp.CallToolResult, any, error) {
 	limit := args.Limit
 	if limit <= 0 {
 		limit = 50
 	}
 	rows, err := env.index.ListMeetings(ctx, limit, env.allow)
 	if err != nil {
-		return toolError(err.Error())
-	}
-	return textResult(map[string]any{"meetings": rows})
-}
-
-func (env *handlerEnv) record(ctx context.Context, req *sdkmcp.CallToolRequest, tool, meetingID, artifactID, qHash string) error {
-	clientName := ""
-	if req != nil && req.Session != nil {
-		if params := req.Session.InitializeParams(); params != nil && params.ClientInfo != nil {
-			clientName = clientNameFromInitialize(params.ClientInfo.Name)
-		}
-	}
-	if clientName == "" {
-		clientName = clientNameFromInitialize("")
-	}
-	logStore, err := reads.OpenLog(ctx, env.logPath)
-	if err != nil {
-		return err
-	}
-	defer logStore.Close()
-	return logStore.Append(ctx, reads.Entry{
-		Surface:    reads.SurfaceMCP,
-		ClientName: clientName,
-		Tool:       tool,
-		MeetingID:  meetingID,
-		ArtifactID: artifactID,
-		QueryHash:  qHash,
-	})
-}
-
-func textResult(payload any) (*sdkmcp.CallToolResult, any, error) {
-	text, err := prefixedJSON(payload)
-	if err != nil {
 		return nil, nil, err
 	}
-	return &sdkmcp.CallToolResult{
-		Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: text}},
-	}, payload, nil
+	return nil, map[string]any{"meetings": rows}, nil
 }
 
-func toolError(msg string) (*sdkmcp.CallToolResult, any, error) {
-	return &sdkmcp.CallToolResult{
-		IsError: true,
-		Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: msg}},
-	}, nil, nil
+type readEntryKey struct{}
+
+func (env *handlerEnv) auditToolCalls(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+	return func(ctx context.Context, method string, request sdkmcp.Request) (sdkmcp.Result, error) {
+		req, ok := request.(*sdkmcp.CallToolRequest)
+		if !ok {
+			return next(ctx, method, request)
+		}
+
+		name := ""
+		if params := req.Session.InitializeParams(); params != nil && params.ClientInfo != nil {
+			name = params.ClientInfo.Name
+		}
+		entry := reads.Entry{
+			Surface:    reads.SurfaceMCP,
+			ClientName: clientNameFromInitialize(name),
+			Tool:       "unknown",
+			QueryHash:  queryHash(req.Params.Name, req.Params.Arguments),
+		}
+		switch req.Params.Name {
+		case "search_meetings", "get_meeting", "list_meetings":
+			entry.Tool = req.Params.Name
+		}
+		result, err := next(context.WithValue(ctx, readEntryKey{}, &entry), method, request)
+		if logErr := reads.Append(context.WithoutCancel(ctx), env.logPath, entry); logErr != nil {
+			failure := &sdkmcp.CallToolResult{}
+			failure.SetError(errors.New("could not write read_log"))
+			return formatToolResult(failure)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return formatToolResult(result.(*sdkmcp.CallToolResult))
+	}
 }

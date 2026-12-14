@@ -2,6 +2,7 @@ package sync_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,9 +10,62 @@ import (
 	"testing"
 
 	"github.com/TheAngryPit/meetcrawl/internal/gmeet/config"
+	"github.com/TheAngryPit/meetcrawl/internal/gmeet/fixture"
 	"github.com/TheAngryPit/meetcrawl/internal/gmeet/sync"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
+
+func TestSyncGeminiExportFormats(t *testing.T) {
+	t.Parallel()
+	const plain = "Notes\nSynthetic notes\nTranscript\nSynthetic transcript"
+	const markdown = "\ufeff# Notes\nSynthetic notes\n# Transcript\nSynthetic transcript"
+	for _, tt := range []struct {
+		name, md, text string
+		unsupported    bool
+	}{
+		{"plain only", "", plain, false},
+		{"markdown with byte order mark", markdown, "", false},
+		{"plain fallback", "unknown layout", plain, false},
+		{"missing notes in plain text", "", "Transcript\nSynthetic transcript", true},
+		{"missing notes in markdown", "# Transcript\nSynthetic transcript", "", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			doc := fixture.DriveFile{
+				ID: "synthetic-doc", Name: "Synthetic meeting - Notes by Gemini",
+				ModifiedTime: "2026-02-10T11:00:00Z", ParentPath: "Google Meet",
+			}
+			write := func(name, body string) string {
+				t.Helper()
+				if body == "" {
+					return ""
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return name
+			}
+			doc.ExportMarkdownPath = write("body.md", tt.md)
+			doc.ExportPlainPath = write("body.txt", tt.text)
+			data, err := json.Marshal(fixture.Manifest{Version: 1, DriveFiles: []fixture.DriveFile{doc}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			write("manifest.json", string(data))
+			cfg := config.Config{DBPath: filepath.Join(t.TempDir(), "gmeetcrawl.db")}
+			result, err := sync.Run(context.Background(), cfg, sync.Options{FixtureDir: dir})
+			if tt.unsupported {
+				if !sync.IsUnsupportedSchema(err) || result.Code != source.OutcomeUnsupportedSchema {
+					t.Fatalf("want unsupported_schema, got %q, %v", result.Code, err)
+				}
+				return
+			}
+			if err != nil || result.Artifacts != 2 {
+				t.Fatalf("want notes and transcript, got %d artifacts, %v", result.Artifacts, err)
+			}
+		})
+	}
+}
 
 func TestUnsupportedFixtureFailsClosed(t *testing.T) {
 	t.Parallel()

@@ -23,3 +23,4 @@ The promises the README makes to a user about their data: meetcrawl never writes
 - The probe needs `sqlite3` to switch the fixture to WAL mode.
 - It checks only paths whose name contains `crawl`. Parent directories such as `~/.config` belong to the user and keep their own mode.
 - The default macOS layout runs only on macOS. Linux CI covers the XDG layout.
+- The drive sets `MEETCRAWL_CONFIG=/dev/null`. Both layouts must ignore it and use their own temporary homes.

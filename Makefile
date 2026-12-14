@@ -22,7 +22,7 @@ help:
 		'  tidy-check  Fail if go.mod or go.sum need tidying.' \
 		'  fmt         Fail if any file needs gofmt.' \
 		'  hygiene     Fail on missing docs, tracked secrets or forbidden files.' \
-		'  release-check Build the release archives for all four targets and verify their checksums.' \
+		'  release-check Check all four archives and test privacy on the packaged host binary.' \
 		'  check       Run tidy, fmt, hygiene, vet, staticcheck, deadcode, vulncheck, secrets, unit tests, race tests and release-check (GOWORK=off).'
 
 test:
@@ -69,7 +69,21 @@ release-check:
 	@set -e; \
 	dir="$$(mktemp -d)"; \
 	trap 'rm -rf "$$dir"' EXIT; \
-	bash scripts/release.sh 0.0.0-check "$$dir" >/dev/null; \
-	cd "$$dir" && shasum -a 256 -c checksums.txt
+	mkdir "$$dir/used"; touch "$$dir/used/.keep"; \
+	code=0; bash scripts/release.sh 0.0.0-check "$$dir/used" >/dev/null 2>&1 || code=$$?; \
+	if [ "$$code" -ne 2 ] || [ ! -f "$$dir/used/.keep" ]; then echo "release must refuse a nonempty output directory"; exit 1; fi; \
+	mkdir "$$dir/empty"; ln -s "$$dir/empty" "$$dir/link"; \
+	for path in "$$dir/link" "$$dir/link/"; do \
+		code=0; bash scripts/release.sh 0.0.0-check "$$path" >/dev/null 2>&1 || code=$$?; \
+		if [ "$$code" -ne 2 ] || [ -n "$$(ls -A "$$dir/empty")" ]; then echo "release must refuse a symlink output directory"; exit 1; fi; \
+	done; \
+	bash scripts/release.sh 0.0.0-check "$$dir/dist" >/dev/null; \
+	python3 scripts/check_release.py "$$dir/dist" 0.0.0-check; \
+	(cd "$$dir/dist" && shasum -a 256 -c checksums.txt); \
+	host="meetcrawl_0.0.0-check_$$(go env GOOS)_$$(go env GOARCH)"; \
+	if [ -f "$$dir/dist/$$host.tar.gz" ]; then \
+		tar -xzf "$$dir/dist/$$host.tar.gz" -C "$$dir" "$$host/meetcrawl"; \
+		REPO_ROOT="$$(pwd)" MEETCRAWL_BIN="$$dir/$$host/meetcrawl" bash .cursor/skills/verify-meetcrawl/bin/probe_privacy.sh "$$dir/privacy"; \
+	fi
 
 check: tidy-check fmt hygiene vet staticcheck deadcode vulncheck secrets test test-race verify-drive-test release-check

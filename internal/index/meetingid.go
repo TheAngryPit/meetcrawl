@@ -4,25 +4,22 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/TheAngryPit/meetcrawl/internal/calendar"
+	"github.com/TheAngryPit/meetcrawl/internal/calendar/enrich"
 	"github.com/TheAngryPit/meetcrawl/internal/index/crawler"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
-type calendarEvent struct {
-	ICalUID string
-	Start   time.Time
-	End     time.Time
-}
-
 // AssignMeetingIDs maps each crawler row to a meeting_id (docs/SPEC.md section 6).
 func AssignMeetingIDs(rows []crawler.Row) (map[int]string, error) {
-	events := collectCalendarEvents(rows)
+	events, starts := collectCalendarEvents(rows)
 	ids := make(map[int]string, len(rows))
 	for i, row := range rows {
-		id, err := meetingIDForRow(row, events)
+		id, err := meetingIDForRow(row, starts[i], events)
 		if err != nil {
 			return nil, err
 		}
@@ -31,57 +28,53 @@ func AssignMeetingIDs(rows []crawler.Row) (map[int]string, error) {
 	return ids, nil
 }
 
-func collectCalendarEvents(rows []crawler.Row) []calendarEvent {
-	byUID := map[string]calendarEvent{}
-	for _, row := range rows {
-		ical := strings.TrimSpace(row.CalendarICal)
-		if ical == "" || row.WindowStart.IsZero() {
-			continue
+func collectCalendarEvents(rows []crawler.Row) ([]calendar.Event, []time.Time) {
+	byUID := make(map[string][]int)
+	for i, row := range rows {
+		uid := strings.TrimSpace(row.Occurrence().ICalUID)
+		if uid != "" && !row.Occurrence().Start.IsZero() {
+			byUID[uid] = append(byUID[uid], i)
 		}
-		ev, ok := byUID[ical]
-		if !ok {
-			ev = calendarEvent{ICalUID: ical, Start: row.WindowStart, End: row.WindowEnd}
-			byUID[ical] = ev
-			continue
-		}
-		if row.WindowStart.Before(ev.Start) {
-			ev.Start = row.WindowStart
-		}
-		if !row.WindowEnd.IsZero() && (ev.End.IsZero() || row.WindowEnd.After(ev.End)) {
-			ev.End = row.WindowEnd
-		}
-		byUID[ical] = ev
 	}
-	out := make([]calendarEvent, 0, len(byUID))
-	for _, ev := range byUID {
-		out = append(out, ev)
+	starts := make([]time.Time, len(rows))
+	var events []calendar.Event
+	for uid, indices := range byUID {
+		slices.SortFunc(indices, func(i, j int) int {
+			return rows[i].Occurrence().Start.Compare(rows[j].Occurrence().Start)
+		})
+		var current *calendar.Event
+		for _, i := range indices {
+			row := rows[i]
+			window := row.Occurrence()
+			start := window.Start.UTC()
+			if current == nil || !current.Contains(start) || (row.Scheduled != nil && !current.Start.Equal(start)) {
+				events = append(events, calendar.Event{ICalUID: uid, Start: start})
+				current = &events[len(events)-1]
+			}
+			if window.End.After(current.End) {
+				current.End = window.End
+			}
+			starts[i] = current.Start
+		}
 	}
-	return out
+	return events, starts
 }
 
-func meetingIDForRow(row crawler.Row, events []calendarEvent) (string, error) {
-	ical := strings.TrimSpace(row.CalendarICal)
-	if ical != "" && !row.WindowStart.IsZero() {
-		for _, ev := range events {
-			if ev.ICalUID == ical {
-				return calendarMeetingID(ev)
-			}
-		}
+func meetingIDForRow(row crawler.Row, start time.Time, events []calendar.Event) (string, error) {
+	if !start.IsZero() {
+		return calendarMeetingID(strings.TrimSpace(row.Occurrence().ICalUID), start)
 	}
-	for _, ev := range events {
-		if windowOverlaps(ev, row) {
-			return calendarMeetingID(ev)
-		}
+	if ev := enrich.MatchEvent(crawler.Row{WindowStart: row.WindowStart}, events); ev != nil {
+		return calendarMeetingID(ev.ICalUID, ev.Start)
 	}
 	return adhocMeetingID(row)
 }
 
-func calendarMeetingID(ev calendarEvent) (string, error) {
-	if ev.ICalUID == "" || ev.Start.IsZero() {
+func calendarMeetingID(ical string, start time.Time) (string, error) {
+	if ical == "" || start.IsZero() {
 		return "", fmt.Errorf("index: calendar event missing iCalUID or start")
 	}
-	start := ev.Start.UTC().Format(time.RFC3339)
-	payload := ev.ICalUID + "|" + start
+	payload := ical + "|" + start.UTC().Format(time.RFC3339)
 	sum := sha256.Sum256([]byte(payload))
 	return hex.EncodeToString(sum[:]), nil
 }
@@ -97,30 +90,17 @@ func adhocMeetingID(row crawler.Row) (string, error) {
 	return "adhoc:" + hex.EncodeToString(sum[:]), nil
 }
 
-// recordingID drops the per-field suffix OpenWhispr artifacts carry, so the
-// transcript, notes and summary of one note are one meeting.
 func recordingID(row crawler.Row) string {
-	if row.Source != source.KindOpenWhispr {
-		return row.SourceID
+	switch row.Source {
+	case source.KindOpenWhispr:
+		id, _, _ := strings.Cut(row.SourceID, ":")
+		return id
+	case source.KindGMeetGemini:
+		if id, ok := strings.CutSuffix(row.SourceID, "#transcript"); ok {
+			return id + "#notes"
+		}
 	}
-	id, _, _ := strings.Cut(row.SourceID, ":")
-	return id
-}
-
-func windowOverlaps(ev calendarEvent, row crawler.Row) bool {
-	if ev.Start.IsZero() {
-		return false
-	}
-	windowStart := ev.Start
-	windowEnd := ev.End
-	if windowEnd.IsZero() {
-		windowEnd = ev.Start.Add(2 * time.Hour)
-	}
-	point := row.WindowStart
-	if point.IsZero() {
-		return false
-	}
-	return !point.Before(windowStart) && !point.After(windowEnd)
+	return row.SourceID
 }
 
 // BestMeetingFidelity returns the highest fidelity among rows in one meeting.

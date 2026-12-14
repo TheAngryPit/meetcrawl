@@ -58,11 +58,11 @@ drive_spec_integrity() {
 
 drive_phase1_headless_proof() {
   cd "$REPO_ROOT"
-  make check && scripts/proof.sh
+  make check && MEETCRAWL_CONFIG=/dev/null scripts/proof.sh
 }
 
 drive_source_promises() {
-  REPO_ROOT="$REPO_ROOT" bash "$BIN_DIR/probe_promises.sh" "$SCRATCH_DIR/source-promises"
+  MEETCRAWL_CONFIG=/dev/null REPO_ROOT="$REPO_ROOT" bash "$BIN_DIR/probe_promises.sh" "$SCRATCH_DIR/source-promises"
 }
 
 drive_privacy_rules() {

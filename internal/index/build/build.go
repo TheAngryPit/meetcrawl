@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/registry"
+	"github.com/TheAngryPit/meetcrawl/internal/calendar"
 	"github.com/TheAngryPit/meetcrawl/internal/calendar/enrich"
 	calprovider "github.com/TheAngryPit/meetcrawl/internal/calendar/provider"
 	"github.com/TheAngryPit/meetcrawl/internal/index"
@@ -41,6 +42,9 @@ type Result struct {
 }
 
 func Run(ctx context.Context, opts Options) (Result, error) {
+	if err := opts.Privacy.Validate(); err != nil {
+		return Result{}, err
+	}
 	var rows []crawler.Row
 	var skipped []string
 	for _, src := range opts.Sources {
@@ -64,26 +68,15 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("index: calendar enrichment: %w", err)
 	}
-	recorded := make([]recorderFacts, len(rows))
-	for i, row := range rows {
-		recorded[i] = recorderFacts{start: row.WindowStart, end: row.WindowEnd, participants: row.Participants}
-	}
 	enrich.ApplyRows(rows, events)
-	if err := opts.Privacy.Validate(); err != nil {
-		return Result{}, err
-	}
 	meetingIDs, err := index.AssignMeetingIDs(rows)
 	if err != nil {
 		return Result{}, err
 	}
 	for i := range rows {
-		class, err := opts.Privacy.ClassFor(rows[i])
-		if err != nil {
-			return Result{}, err
-		}
-		rows[i].Privacy = class
+		rows[i].Privacy = opts.Privacy.ClassFor(rows[i])
 	}
-	meetings, contents, err := assemble(rows, recorded, meetingIDs)
+	meetings, contents, err := assemble(rows, meetingIDs)
 	if err != nil {
 		return Result{}, err
 	}
@@ -109,17 +102,10 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	}, nil
 }
 
-// recorderFacts are what the recorder itself reported, taken before calendar
-// enrichment replaces the window with the scheduled event's and fills a missing
-// roster with an attendee count.
-type recorderFacts struct {
-	start, end   time.Time
-	participants string
-}
-
-func assemble(rows []crawler.Row, recorded []recorderFacts, meetingIDs map[int]string) ([]archive.MeetingRecord, []archive.ContentRecord, error) {
+func assemble(rows []crawler.Row, meetingIDs map[int]string) ([]archive.MeetingRecord, []archive.ContentRecord, error) {
 	byMeeting := map[string][]int{}
-	for i, id := range meetingIDs {
+	for i := range rows {
+		id := meetingIDs[i]
 		byMeeting[id] = append(byMeeting[id], i)
 	}
 	meetingKeys := sortedKeys(byMeeting)
@@ -160,6 +146,13 @@ func assemble(rows []crawler.Row, recorded []recorderFacts, meetingIDs map[int]s
 		}
 		for _, hash := range sortedKeys(contentGroups) {
 			group := contentGroups[hash]
+			sort.Slice(group, func(i, j int) bool {
+				a, b := rows[group[i]], rows[group[j]]
+				if a.Source.String() != b.Source.String() {
+					return a.Source.String() < b.Source.String()
+				}
+				return a.SourceID < b.SourceID
+			})
 			first := rows[group[0]]
 			content := archive.ContentRecord{
 				MeetingID:      meetingID,
@@ -168,13 +161,6 @@ func assemble(rows []crawler.Row, recorded []recorderFacts, meetingIDs map[int]s
 				Fidelity:       bestContentFidelity(group, rows),
 				Language:       first.Language,
 			}
-			sort.Slice(group, func(i, j int) bool {
-				a, b := rows[group[i]], rows[group[j]]
-				if a.Source.String() != b.Source.String() {
-					return a.Source.String() < b.Source.String()
-				}
-				return a.SourceID < b.SourceID
-			})
 			for _, idx := range group {
 				row := rows[idx]
 				content.Sources = append(content.Sources, archive.SourceLink{
@@ -183,9 +169,9 @@ func assemble(rows []crawler.Row, recorded []recorderFacts, meetingIDs map[int]s
 					SourceRevision: row.SourceRevision,
 					ProvenanceHash: row.ProvenanceHash,
 					Fidelity:       row.Fidelity,
-					WindowStart:    formatUTC(recorded[idx].start),
-					WindowEnd:      formatUTC(recorded[idx].end),
-					Participants:   recorded[idx].participants,
+					WindowStart:    formatUTC(row.WindowStart),
+					WindowEnd:      formatUTC(row.WindowEnd),
+					Participants:   row.Participants,
 				})
 			}
 			contents = append(contents, content)
@@ -211,25 +197,14 @@ func calendarFields(meetingID string, rows []crawler.Row) (string, string) {
 	if strings.HasPrefix(meetingID, "adhoc:") {
 		return "", ""
 	}
-	var ical string
-	var start time.Time
+	var earliest calendar.Event
 	for _, row := range rows {
-		if row.CalendarICal == "" || row.WindowStart.IsZero() {
-			continue
-		}
-		if ical == "" {
-			ical = row.CalendarICal
-			start = row.WindowStart
-			continue
-		}
-		if row.WindowStart.Before(start) {
-			start = row.WindowStart
+		ev := row.Occurrence()
+		if ev.ICalUID != "" && !ev.Start.IsZero() && (earliest.Start.IsZero() || ev.Start.Before(earliest.Start)) {
+			earliest = ev
 		}
 	}
-	if ical == "" {
-		return "", ""
-	}
-	return ical, start.UTC().Format(time.RFC3339)
+	return earliest.ICalUID, formatUTC(earliest.Start)
 }
 
 func bestContentFidelity(idxs []int, rows []crawler.Row) source.Fidelity {

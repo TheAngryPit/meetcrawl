@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 )
 
-func queryHash(tool string, args any) string {
+func queryHash(tool string, args json.RawMessage) string {
 	payload := struct {
-		Tool string `json:"tool"`
-		Args any    `json:"args"`
+		Tool string          `json:"tool"`
+		Args json.RawMessage `json:"args"`
 	}{Tool: tool, Args: args}
 	b, err := json.Marshal(payload)
 	if err != nil {

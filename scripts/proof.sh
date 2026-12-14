@@ -11,7 +11,7 @@ export GOMODCACHE="${BUILD_HOME}/go/pkg/mod"
 export GOPATH="${BUILD_HOME}/go"
 
 # crawlkit resolves config/data dirs per OS (XDG on Linux, Application Support on macOS).
-unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
+unset MEETCRAWL_CONFIG XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
 case "$(uname -s)" in
   Darwin) CONFIG_ROOT_REL="Library/Application Support"; DATA_ROOT_REL="Library/Application Support" ;;
   *) CONFIG_ROOT_REL=".config"; DATA_ROOT_REL=".local/share" ;;
@@ -96,6 +96,19 @@ run_doctor_after_init() {
   log "doctor ok"
 }
 
+run_before_index() {
+  local out
+  out="$("${BINDIR}/meetcrawl" --json status)"
+  [[ "$(json_get result.meetings "${out}")" == 0 ]] || fail "expected zero meetings before indexing"
+  if out="$("${BINDIR}/meetcrawl" --json search standup 2>>"${PROOF_DIR}/before-index.log")"; then
+    fail "search succeeded before indexing"
+  fi
+  echo "${out}" >>"${PROOF_DIR}/before-index.log"
+  [[ -n "${out}" && "$(json_get error "${out}")" == *"meetcrawl index"* ]] || fail "search omitted the indexing hint from JSON"
+  [[ ! -e "${INDEX_DB}" ]] || fail "status or search created the index"
+  log "status and search before indexing ok"
+}
+
 run_auth_no_network() {
   log "check: auth fails closed without oauth client (no network)"
   local auth_code=0 auth_out
@@ -122,6 +135,7 @@ run_sync_ingest() {
   log "check 1: meetcrawl sync ingest counts"
   "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/meet-init.log" 2>&1
   run_doctor_after_init
+  run_before_index
   run_auth_no_network
   local whisp_out
   whisp_out="$("${BINDIR}/meetcrawl" --json sync --source openwhispr --source-db "${WHISP_SUPPORTED_DB}" 2>>"${PROOF_DIR}/whisp-sync.log")"
@@ -274,13 +288,13 @@ where cs.source in ('openwhispr','gmeet-gemini')
   log "calendar enrichment linked synthetic event"
 
   local search_out
-  search_out="$("${BINDIR}/meetcrawl" --json search reuniao 2>>"${PROOF_DIR}/search.log")"
+  search_out="$("${BINDIR}/meetcrawl" --json search reuniao --limit=1 2>>"${PROOF_DIR}/search.log")"
   echo "${search_out}" >>"${PROOF_DIR}/search.log"
   SEARCH_JSON="${search_out}" python3 <<'PY' || fail "pt-PT search missed accented fixture text"
 import json, os
 doc = json.loads(os.environ["SEARCH_JSON"])
 hits = doc.get("result", {}).get("hits") or doc.get("hits")
-if not hits:
+if not hits or len(hits) != 1:
     raise SystemExit(1)
 snip = (hits[0].get("snippet") or "").lower()
 if "reuni" not in snip:
@@ -348,7 +362,7 @@ run_unsupported_schema() {
   log "check 7: unsupported_schema fail-closed"
   local iso_home whisp_db gmeet_db export_db
 
-  iso_home="$(mktemp -d)"
+  iso_home="$(mktemp -d "${PROOF_HOME}/whisp.XXXXXX")"
   HOME="${iso_home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/whisp-unsupported-init.log" 2>&1
   whisp_db="$(data_root "${iso_home}")/whispcrawl/whispcrawl.db"
   local whisp_code=0 whisp_out
@@ -361,7 +375,7 @@ run_unsupported_schema() {
   printf '%s' "${whisp_out}" | grep -q unsupported_schema || fail "openwhispr missing unsupported_schema"
   [[ ! -f "${whisp_db}" ]] || fail "openwhispr wrote archive on unsupported schema"
 
-  iso_home="$(mktemp -d)"
+  iso_home="$(mktemp -d "${PROOF_HOME}/gmeet.XXXXXX")"
   HOME="${iso_home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/gmeet-unsupported-init.log" 2>&1
   gmeet_db="$(data_root "${iso_home}")/gmeetcrawl/gmeetcrawl.db"
   local gmeet_code=0 gmeet_out
@@ -374,7 +388,7 @@ run_unsupported_schema() {
   printf '%s' "${gmeet_out}" | grep -q unsupported_schema || fail "gmeet missing unsupported_schema"
   [[ ! -f "${gmeet_db}" ]] || fail "gmeet wrote archive on unsupported schema"
 
-  iso_home="$(mktemp -d)"
+  iso_home="$(mktemp -d "${PROOF_HOME}/export.XXXXXX")"
   HOME="${iso_home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/export-unsupported-init.log" 2>&1
   export_db="$(data_root "${iso_home}")/exportcrawl/exportcrawl.db"
   local export_code=0 export_out
@@ -389,31 +403,28 @@ run_unsupported_schema() {
   log "unsupported_schema fail-closed ok"
 }
 
-run_title_regex_refused() {
-  log "title_regex privacy rule is refused"
-  local home cfg out code=0
-  home="$(mktemp -d)"
-  HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/title-regex.log" 2>&1
-  HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/title-regex.log" 2>&1
+run_rule_refused() {
+  local name="$1" rule="$2" reason="$3" home cfg out
+  log "refuse privacy rule: $name"
+  home="$(mktemp -d "${PROOF_HOME}/rule.XXXXXX")"
+  HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/$name.log" 2>&1
+  HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/$name.log" 2>&1
   cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
-  sed 's/rules = \[\]/rules = [{title_regex = "standup", class = "restricted"}]/' "${cfg}" >"${cfg}.new"
+  sed "s/rules = \[\]/rules = [{$rule}]/" "${cfg}" >"${cfg}.new"
   mv "${cfg}.new" "${cfg}"
-  grep -q title_regex "${cfg}" || fail "title_regex rule not written to config"
-  set +e
-  out="$(HOME="${home}" "${BINDIR}/meetcrawl" index 2>&1)"
-  code=$?
-  set -e
-  echo "${out}" >>"${PROOF_DIR}/title-regex.log"
-  [[ "${code}" -ne 0 ]] || fail "index accepted a title_regex rule"
-  printf '%s' "${out}" | grep -q "title_regex is not supported" || fail "title_regex refusal missing its reason"
-  [[ ! -f "$(data_root "${home}")/meetcrawl/meetcrawl.db" ]] || fail "index wrote a database with a title_regex rule"
-  rm -rf "${home}"
+  grep -Fq "$rule" "${cfg}" || fail "$name rule not written to config"
+  if out="$(HOME="${home}" "${BINDIR}/meetcrawl" index 2>&1)"; then
+    fail "index accepted $name"
+  fi
+  echo "${out}" >>"${PROOF_DIR}/$name.log"
+  [[ "$out" == *"$reason"* ]] || fail "$name refusal missing its reason: $out"
+  [[ ! -f "$(data_root "${home}")/meetcrawl/meetcrawl.db" ]] || fail "index wrote a database with $name"
 }
 
 run_shareable_class() {
   log "a shareable privacy rule yields shareable meetings"
   local home cfg classes
-  home="$(mktemp -d)"
+  home="$(mktemp -d "${PROOF_HOME}/shareable.XXXXXX")"
   HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/shareable.log" 2>&1
   HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/shareable.log" 2>&1
   cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
@@ -422,13 +433,12 @@ run_shareable_class() {
   HOME="${home}" "${BINDIR}/meetcrawl" index >>"${PROOF_DIR}/shareable.log" 2>&1
   classes="$(sqlite3 "$(data_root "${home}")/meetcrawl/meetcrawl.db" "select group_concat(distinct privacy_class) from meetings;")"
   [[ "${classes}" == "shareable" ]] || fail "shareable rule gave privacy_class=${classes}"
-  rm -rf "${home}"
 }
 
 run_export_privacy_class_refused() {
   log "export_file privacy_class is refused"
   local home cfg out code=0
-  home="$(mktemp -d)"
+  home="$(mktemp -d "${PROOF_HOME}/export-class.XXXXXX")"
   HOME="${home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/export-class.log" 2>&1
   HOME="${home}" "${BINDIR}/meetcrawl" sync --source export-file --fixture "${EXPORT_SUPPORTED_FIX}" >>"${PROOF_DIR}/export-class.log" 2>&1
   cfg="${home}/${CONFIG_ROOT_REL}/meetcrawl/config.toml"
@@ -443,7 +453,6 @@ run_export_privacy_class_refused() {
   [[ "${code}" -ne 0 ]] || fail "index accepted export_file privacy_class=restricted"
   printf '%s' "${out}" | grep -q "privacy_class is not supported" || fail "export_file refusal missing its reason"
   [[ ! -f "$(data_root "${home}")/meetcrawl/meetcrawl.db" ]] || fail "index wrote a database despite export_file privacy_class"
-  rm -rf "${home}"
 }
 
 write_summary() {
@@ -464,9 +473,12 @@ summary = {
         "metadata_control_v1_no_remote_deps",
         "unsupported_schema_fail_closed",
         "title_regex_refused",
+        "unknown_rule_class_refused",
+        "unknown_source_kind_refused",
         "shareable_class",
         "export_privacy_class_refused",
         "doctor_after_init",
+        "reads_before_index",
         "auth_fail_closed_no_oauth",
         "status_after_index",
         "registry_synthetic_index_mcp",
@@ -496,7 +508,9 @@ main() {
   run_rebuild_hash
   run_metadata_deps_check
   run_unsupported_schema
-  run_title_regex_refused
+  run_rule_refused title-regex 'title_regex = "standup", class = "restricted"' 'title_regex is not supported'
+  run_rule_refused unknown-class 'source = "grain", class = "invalid"' 'unknown class'
+  run_rule_refused unknown-kind 'source = "gmeet", class = "restricted"' 'unknown source kind'
   run_shareable_class
   run_export_privacy_class_refused
   run_registry_synthetic_test

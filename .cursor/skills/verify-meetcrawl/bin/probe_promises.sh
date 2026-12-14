@@ -28,7 +28,7 @@ run_layout() {
   shift
   mkdir -p "$home"
   log "layout=$name"
-  run() { env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME HOME="$home" "$@"; }
+  run() { env -i HOME="$home" PATH="$PATH" "$@"; }
   run "$@" "$bin" init >/dev/null
   local i
   for i in 1 2; do

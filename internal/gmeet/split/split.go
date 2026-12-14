@@ -25,19 +25,15 @@ var (
 
 // Parse prefers markdown export text and falls back to text/plain.
 func Parse(markdown, plain string) (Result, error) {
-	res, format, err := ParseWithFormat(markdown, plain)
-	if err != nil {
-		return Result{}, err
-	}
-	_ = format
-	return res, nil
+	res, _, err := ParseWithFormat(markdown, plain)
+	return res, err
 }
 
 // ParseWithFormat splits export text and reports whether markdown or plain matched.
 func ParseWithFormat(markdown, plain string) (Result, string, error) {
 	if body := strings.TrimSpace(markdown); body != "" {
-		if res, err := ParseMarkdown(body); err == nil {
-			return res, "markdown", nil
+		if res, err := ParseMarkdown(body); err == nil || strings.TrimSpace(plain) == "" {
+			return res, "markdown", err
 		}
 	}
 	if body := strings.TrimSpace(plain); body != "" {
@@ -61,6 +57,7 @@ func ParsePlain(body string) (Result, error) {
 }
 
 func parseMarkdown(body string) (Result, error) {
+	body = strings.TrimPrefix(body, "\ufeff")
 	notesIdx := findIndex(markdownNotesHeading, body)
 	transIdx := findIndex(markdownTranscript, body)
 	return finalizeSplit(body, notesIdx, transIdx, markdownNotesHeading, markdownTranscript)

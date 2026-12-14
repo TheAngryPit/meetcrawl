@@ -3,6 +3,8 @@ package crawler
 import (
 	"time"
 
+	"github.com/TheAngryPit/meetcrawl/internal/calendar"
+
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
 
@@ -20,6 +22,15 @@ type Row struct {
 	WindowEnd      time.Time
 	Language       string
 	CalendarICal   string
+	Scheduled      *calendar.Event
 	MeetLink       string
 	Participants   string
+}
+
+// Occurrence keeps the scheduled window separate from the source recording.
+func (r Row) Occurrence() calendar.Event {
+	if r.Scheduled != nil {
+		return *r.Scheduled
+	}
+	return calendar.Event{ICalUID: r.CalendarICal, Start: r.WindowStart, End: r.WindowEnd}
 }

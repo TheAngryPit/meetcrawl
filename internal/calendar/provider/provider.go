@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	calfixture "github.com/TheAngryPit/meetcrawl/internal/calendar/fixture"
 	"github.com/TheAngryPit/meetcrawl/internal/gmeet/api"
 	gconfig "github.com/TheAngryPit/meetcrawl/internal/gmeet/config"
+	"github.com/TheAngryPit/meetcrawl/internal/gmeet/oauth"
 )
 
 // Options selects how meetcrawl index loads calendar events (optional enrichment).
@@ -36,39 +38,31 @@ func ListEvents(ctx context.Context, opts Options) ([]calendar.Event, error) {
 	if _, err := os.Stat(clientPath); err != nil {
 		return nil, nil
 	}
-	if _, err := os.Stat(tokenPath); err != nil {
-		return nil, nil
-	}
 	cfg := gconfig.Config{
 		OAuthClientPath: clientPath,
 		TokenPath:       tokenPath,
 	}
 	client, err := api.NewLive(ctx, cfg)
 	if err != nil {
-		warnSkip(opts, "calendar client unavailable (%v)", sanitizeErr(err))
+		if !errors.Is(err, oauth.ErrTokenNotFound) {
+			warnSkip(opts, "calendar client unavailable, check OAuth settings and login")
+		}
 		return nil, nil
 	}
 	raw, err := client.ListCalendarEvents(ctx)
 	if err != nil {
-		warnSkip(opts, "calendar events.list failed (%v)", sanitizeErr(err))
+		warnSkip(opts, "calendar events.list failed")
 		return nil, nil
 	}
 	return fromAPI(raw), nil
 }
 
-func warnSkip(opts Options, format string, args ...any) {
+func warnSkip(opts Options, reason string) {
 	w := opts.Warn
 	if w == nil {
 		w = os.Stderr
 	}
-	fmt.Fprintf(w, "meetcrawl: calendar enrichment skipped: "+format+"\n", args...)
-}
-
-func sanitizeErr(err error) string {
-	if err == nil {
-		return "unknown error"
-	}
-	return strings.TrimSpace(err.Error())
+	fmt.Fprintln(w, "meetcrawl: calendar enrichment skipped:", reason)
 }
 
 func fromAPI(raw []api.CalendarEvent) []calendar.Event {

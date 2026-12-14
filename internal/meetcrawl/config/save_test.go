@@ -8,6 +8,34 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/meetcrawl/config"
 )
 
+func TestCalendarInheritsGMeetPathsUnlessOverridden(t *testing.T) {
+	cfg, _, err := config.Defaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	cfg.GMeet.OAuthClientPath = filepath.Join(dir, "custom-client.json")
+	cfg.GMeet.TokenPath = filepath.Join(dir, "custom-token.json")
+	for _, override := range []string{"", filepath.Join(dir, "calendar-token.json")} {
+		cfg.Calendar.TokenPath = override
+		if err := config.Save(path, cfg); err != nil {
+			t.Fatal(err)
+		}
+		loaded, _, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantToken := cfg.GMeet.TokenPath
+		if override != "" {
+			wantToken = override
+		}
+		if loaded.Calendar.OAuthClientPath != cfg.GMeet.OAuthClientPath || loaded.Calendar.TokenPath != wantToken {
+			t.Errorf("calendar paths = %+v, want %q and %q", loaded.Calendar, cfg.GMeet.OAuthClientPath, wantToken)
+		}
+	}
+}
+
 func TestSaveKeepsOwnConfigDirPrivate(t *testing.T) {
 	for name, existingMode := range map[string]os.FileMode{"new dir": 0, "existing 0755 dir": 0o755} {
 		t.Run(name, func(t *testing.T) {

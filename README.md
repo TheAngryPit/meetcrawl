@@ -67,6 +67,15 @@ Choose a trusted transcript directory. The text importer follows supported filen
 
 ## Keep recordings and attachments
 
+For Google Meet, check `meet_folder_roots` in `[gmeet]` before you run this command. It reads **every downloadable MP4** under those Drive folders and their subfolders, including unrelated videos. Use dedicated folder IDs or paths. The default path is `Google Meet`. A video can be preserved without a matching Calendar event or transcript.
+
+```sh
+meetcrawl sync --source gmeet --files
+meetcrawl status --coverage
+```
+
+The command uses your existing Google authorization. It reports denied and missing files separately. If a folder listing fails, the command exits with an error and keeps the recordings it could verify elsewhere. Check the report before treating the archive as complete. To export the recordings, use `--source gmeet` in the export command below.
+
 Put only the files you intend to archive in a dedicated local folder. Run this separately from transcript sync. It works even when no transcript exists.
 
 ```sh

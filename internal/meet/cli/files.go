@@ -60,6 +60,12 @@ func runFiles(ctx context.Context, w io.Writer, g GlobalFlags, deps registry.Dep
 }
 
 func printFileReport(w io.Writer, r material.Report) {
+	if r.ListingFailed {
+		fmt.Fprintln(w, "File listing incomplete. Total available files unknown.")
+	}
+	if r.DownloadDenied+r.Missing > 0 {
+		fmt.Fprintf(w, "Unavailable files include %d denied downloads and %d missing files.\n", r.DownloadDenied, r.Missing)
+	}
 	fmt.Fprintf(w, "File sync %s: %d/%d captured (%d unchanged), %d bytes, %d unsupported, %d unavailable, %d invalid, %d failed\n", r.State, r.Captured, r.Listed, r.Unchanged, r.Bytes, r.Unsupported, r.Unavailable, r.Invalid, r.Failed)
 }
 

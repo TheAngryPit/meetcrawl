@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/pocket/api"
 	farchive "github.com/TheAngryPit/meetcrawl/internal/pocket/archive"
 	fconfig "github.com/TheAngryPit/meetcrawl/internal/pocket/config"
@@ -65,7 +66,9 @@ func Run(ctx context.Context, cfg fconfig.Config, opts Options) (Result, error) 
 		version = "pocketcrawl-dev"
 	}
 
-	stored, skipped, err := ingest.BuildArtifacts(ctx, client, ingest.Options{CrawlerVersion: version})
+	stored, skipped, err := history.Collect(ctx, cfg.DBPath, farchive.Open, func(ctx context.Context) ([]history.StoredArtifact, int, error) {
+		return ingest.BuildArtifacts(ctx, client, ingest.Options{CrawlerVersion: version})
+	})
 	if err != nil {
 		if isUnsupported(err) || isUnsupportedPayload(err) {
 			return failSchema(fixtureDir, err)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/registry"
 	calprovider "github.com/TheAngryPit/meetcrawl/internal/calendar/provider"
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/index/build"
 	"github.com/TheAngryPit/meetcrawl/internal/index/reads"
 	mcpserver "github.com/TheAngryPit/meetcrawl/internal/mcp"
@@ -33,6 +34,7 @@ Commands:
   restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database
   sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket)
+             --backfill resumes interrupted API transcript scans
              --files --source circleback or --source tldv captures MP4 recordings
              --files --source fireflies captures audio and video from Fireflies
              --files --source grain captures accessible Grain MP4 recordings
@@ -228,6 +230,15 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 		SourceDir:  trimFlag(args, "--source-dir"),
 	}
 	for _, arg := range args {
+		if arg == "--backfill" || strings.HasPrefix(arg, "--backfill=") {
+			entry, ok := registry.EntryFor(name)
+			valid := len(args) == 3 && ((args[0] == "--backfill" && args[1] == "--source") ||
+				(args[0] == "--source" && args[2] == "--backfill"))
+			if !ok || !entry.SupportsBackfill || !valid {
+				return reportError(w, flags, fmt.Errorf("usage: meetcrawl sync --source <transcript API> --backfill"))
+			}
+			ctx = history.RequestBackfill(ctx)
+		}
 		if arg == "--files" || strings.HasPrefix(arg, "--files=") {
 			return runFiles(ctx, w, flags, deps, args)
 		}

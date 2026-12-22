@@ -53,6 +53,14 @@ meetcrawl search "quarterly planning"
 
 `--source all` takes no `--source-db`, `--fixture` or `--source-dir`. It includes export-file only when `source_dir` is set under `[export_file]` in the config.
 
+## Resume a transcript scan
+
+Run `meetcrawl sync --source grain --backfill` with one configured transcript API. Grain, Granola, Fireflies, Fathom, Krisp, Pocket, Circleback and tl;dv support this option. Use the same account and archive throughout a scan.
+
+Each validated typed transcript is saved locally before the next request. After a failure, check `status --coverage` for pending transcripts and repeat the command. An encrypted backup carries pending work to a fresh installation. Reconfigure credentials there before resuming.
+
+A retry lists the source again. It reuses a pending transcript only when the listing metadata still matches and the saved bytes pass verification. Edits invisible in listing metadata need a fresh scan. Any successful full transcript sync clears the pending markers and keeps the originals. Run `meetcrawl index` after completion to refresh search. Recordings use a separate `--files` run.
+
 ## Check local coverage
 
 Run `meetcrawl status --coverage` with writers paused. It reads local archives without contacting providers. Use `meetcrawl --json status --coverage` for counts by source, verified bytes, revision counts and link discrepancies. The report stays outside MCP.

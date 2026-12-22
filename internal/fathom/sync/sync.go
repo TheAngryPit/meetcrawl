@@ -13,6 +13,7 @@ import (
 	fconfig "github.com/TheAngryPit/meetcrawl/internal/fathom/config"
 	"github.com/TheAngryPit/meetcrawl/internal/fathom/fixture"
 	"github.com/TheAngryPit/meetcrawl/internal/fathom/ingest"
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/secret"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
@@ -65,7 +66,9 @@ func Run(ctx context.Context, cfg fconfig.Config, opts Options) (Result, error) 
 		version = "fathomcrawl-dev"
 	}
 
-	stored, skipped, err := ingest.BuildArtifacts(ctx, client, ingest.Options{CrawlerVersion: version})
+	stored, skipped, err := history.Collect(ctx, cfg.DBPath, farchive.Open, func(ctx context.Context) ([]history.StoredArtifact, int, error) {
+		return ingest.BuildArtifacts(ctx, client, ingest.Options{CrawlerVersion: version})
+	})
 	if err != nil {
 		if isUnsupported(err) || isUnsupportedPayload(err) {
 			return failSchema(fixtureDir, err)

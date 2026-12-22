@@ -50,6 +50,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	return &Store{inner: inner}, nil
 }
 
+func (s *Store) BackfillContext(ctx context.Context) context.Context {
+	return history.WithCheckpoints(ctx, s.inner.DB())
+}
 func (s *Store) Close() error {
 	if s == nil || s.inner == nil {
 		return nil

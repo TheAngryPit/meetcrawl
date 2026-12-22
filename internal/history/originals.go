@@ -10,6 +10,9 @@ import (
 )
 
 const originalsSchema = `
+create table if not exists pending_transcripts (
+ source_id text primary key, summary_hash text not null, source_revision text not null, content_hash text not null
+);
 create table if not exists originals (
   source_id text not null,
   source_revision text not null,

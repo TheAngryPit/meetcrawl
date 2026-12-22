@@ -73,5 +73,8 @@ func ReplaceTranscriptArtifacts(ctx context.Context, tx *sql.Tx, artifacts []Sto
 	for _, a := range artifacts {
 		ids = append(ids, a.Artifact.SourceID)
 	}
+	if _, err := tx.ExecContext(ctx, "delete from pending_transcripts"); err != nil {
+		return err
+	}
 	return RecordCapture(ctx, tx, counts, ids, finishedAt)
 }

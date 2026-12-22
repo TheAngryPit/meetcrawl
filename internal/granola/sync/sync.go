@@ -13,6 +13,7 @@ import (
 	gconfig "github.com/TheAngryPit/meetcrawl/internal/granola/config"
 	"github.com/TheAngryPit/meetcrawl/internal/granola/fixture"
 	"github.com/TheAngryPit/meetcrawl/internal/granola/ingest"
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/secret"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 )
@@ -65,7 +66,9 @@ func Run(ctx context.Context, cfg gconfig.Config, opts Options) (Result, error) 
 		version = "granolacrawl-dev"
 	}
 
-	stored, skipped, err := ingest.BuildArtifacts(ctx, client, ingest.Options{CrawlerVersion: version})
+	stored, skipped, err := history.Collect(ctx, cfg.DBPath, garchive.Open, func(ctx context.Context) ([]history.StoredArtifact, int, error) {
+		return ingest.BuildArtifacts(ctx, client, ingest.Options{CrawlerVersion: version})
+	})
 	if err != nil {
 		if isUnsupported(err) || isUnsupportedPayload(err) {
 			return failSchema(fixtureDir, err)

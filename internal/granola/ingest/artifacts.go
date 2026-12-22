@@ -31,7 +31,7 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 	var out []archive.StoredArtifact
 	for _, summary := range notes {
 		note := summary.Note
-		items, err := client.TranscriptItems(ctx, note.ID)
+		items, err := history.FetchTranscript(ctx, summary, note.ID, client.TranscriptItems)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -81,6 +81,9 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			Originals:       []history.OriginalRecord{original},
 			CalendarEventID: summary.CalendarEventID,
 		})
+		if err := history.StageTranscript(ctx, summary, out[len(out)-1]); err != nil {
+			return nil, 0, err
+		}
 	}
 	if len(out) == 0 {
 		return nil, 0, fmt.Errorf("none of the %d notes has a transcript", len(notes))

@@ -47,6 +47,22 @@ func checkContents(ctx context.Context, db *sql.DB, name string) error {
 			}
 		}
 	}
+	var pending bool
+	if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name='pending_transcripts')").Scan(&pending); err != nil {
+		return err
+	}
+	if pending {
+		var invalid bool
+		if err := db.QueryRowContext(ctx, `select exists(select 1 from pending_transcripts p
+ left join originals o using(source_id,source_revision,content_hash)
+ where o.source_id is null or length(p.summary_hash)!=64 or p.summary_hash glob '*[^0-9a-f]*'
+ or o.content_type!='application/json' or not json_valid(o.content,1))`).Scan(&invalid); err != nil {
+			return err
+		}
+		if invalid {
+			return errors.New("invalid transcript checkpoint")
+		}
+	}
 	var tracked bool
 	if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name='last_capture_ids')").Scan(&tracked); err != nil {
 		return err

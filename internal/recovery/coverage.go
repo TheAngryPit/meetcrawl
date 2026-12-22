@@ -38,14 +38,15 @@ type SyncReconciliation struct {
 }
 
 type LocalCoverage struct {
-	Reconciliation    *SyncReconciliation   `json:"reconciliation,omitempty"`
-	Files             *material.Coverage    `json:"files"`
-	Records           int                   `json:"records"`
-	Artifacts         int                   `json:"artifacts"`
-	Revisions         *int                  `json:"revisions"`
-	Originals         *OriginalCoverage     `json:"originals"`
-	LastSyncArtifacts *int                  `json:"last_sync_artifacts"`
-	LastSync          *source.CaptureCounts `json:"last_sync"`
+	PendingTranscripts int                   `json:"pending_transcripts"`
+	Reconciliation     *SyncReconciliation   `json:"reconciliation,omitempty"`
+	Files              *material.Coverage    `json:"files"`
+	Records            int                   `json:"records"`
+	Artifacts          int                   `json:"artifacts"`
+	Revisions          *int                  `json:"revisions"`
+	Originals          *OriginalCoverage     `json:"originals"`
+	LastSyncArtifacts  *int                  `json:"last_sync_artifacts"`
+	LastSync           *source.CaptureCounts `json:"last_sync"`
 }
 
 type OriginalCoverage struct {
@@ -232,6 +233,11 @@ func readCoverageArchive(ctx context.Context, db *sql.DB, kind source.Kind) (str
 		counts.Revisions = &count
 	} else {
 		state = coverageLegacy
+	}
+	if tables["pending_transcripts"] {
+		if err := db.QueryRowContext(ctx, "select count(*) from pending_transcripts").Scan(&counts.PendingTranscripts); err != nil {
+			return coverageUnreadable, nil, nil, err
+		}
 	}
 	if tables["originals"] {
 		counts.Originals, err = coverageOriginals(ctx, db, kind, artifacts)

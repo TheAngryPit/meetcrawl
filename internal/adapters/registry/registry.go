@@ -54,13 +54,14 @@ type factory func(Deps, SyncOptions) source.Adapter
 
 // Entry describes one registered source adapter.
 type Entry struct {
-	Name        Name
-	Kind        source.Kind
-	Scope       string
-	ArchivePath func(ConfigView) string
-	EnsureDirs  func(ConfigView) error
-	Ready       func(context.Context, Deps) Readiness
-	NewAdapter  factory
+	SupportsBackfill bool
+	Name             Name
+	Kind             source.Kind
+	Scope            string
+	ArchivePath      func(ConfigView) string
+	EnsureDirs       func(ConfigView) error
+	Ready            func(context.Context, Deps) Readiness
+	NewAdapter       factory
 }
 
 var (
@@ -154,9 +155,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "grain",
-		Kind:  source.KindGrain,
-		Scope: "grain SQLite archive",
+		Name:             "grain",
+		SupportsBackfill: true,
+		Kind:             source.KindGrain,
+		Scope:            "grain SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.GrainArchiveDB()
 		},
@@ -177,9 +179,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "granola",
-		Kind:  source.KindGranola,
-		Scope: "granola SQLite archive",
+		Name:             "granola",
+		SupportsBackfill: true,
+		Kind:             source.KindGranola,
+		Scope:            "granola SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.GranolaArchiveDB()
 		},
@@ -200,9 +203,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "fireflies",
-		Kind:  source.KindFireflies,
-		Scope: "fireflies SQLite archive",
+		Name:             "fireflies",
+		SupportsBackfill: true,
+		Kind:             source.KindFireflies,
+		Scope:            "fireflies SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.FirefliesArchiveDB()
 		},
@@ -223,9 +227,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "fathom",
-		Kind:  source.KindFathom,
-		Scope: "fathom SQLite archive",
+		Name:             "fathom",
+		SupportsBackfill: true,
+		Kind:             source.KindFathom,
+		Scope:            "fathom SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.FathomArchiveDB()
 		},
@@ -246,9 +251,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "krisp",
-		Kind:  source.KindKrisp,
-		Scope: "krisp SQLite archive",
+		Name:             "krisp",
+		SupportsBackfill: true,
+		Kind:             source.KindKrisp,
+		Scope:            "krisp SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.KrispArchiveDB()
 		},
@@ -269,9 +275,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "circleback",
-		Kind:  source.KindCircleback,
-		Scope: "circleback SQLite archive",
+		Name:             "circleback",
+		SupportsBackfill: true,
+		Kind:             source.KindCircleback,
+		Scope:            "circleback SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.CirclebackArchiveDB()
 		},
@@ -292,9 +299,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "tldv",
-		Kind:  source.KindTldv,
-		Scope: "tldv SQLite archive",
+		Name:             "tldv",
+		SupportsBackfill: true,
+		Kind:             source.KindTldv,
+		Scope:            "tldv SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.TldvArchiveDB()
 		},
@@ -315,9 +323,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "pocket",
-		Kind:  source.KindPocket,
-		Scope: "pocket SQLite archive",
+		Name:             "pocket",
+		SupportsBackfill: true,
+		Kind:             source.KindPocket,
+		Scope:            "pocket SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.PocketArchiveDB()
 		},

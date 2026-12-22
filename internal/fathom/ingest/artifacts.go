@@ -31,7 +31,7 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 	skipped := 0
 	for _, meeting := range meetings {
 		recordingID := api.RecordingIDString(meeting.Summary.RecordingID)
-		items, err := client.TranscriptItems(ctx, recordingID)
+		items, err := history.FetchTranscript(ctx, meeting, recordingID, client.TranscriptItems)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -72,6 +72,9 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			Artifact:  artifact,
 			Originals: []history.OriginalRecord{original},
 		})
+		if err := history.StageTranscript(ctx, meeting, out[len(out)-1]); err != nil {
+			return nil, 0, err
+		}
 	}
 	if len(out) == 0 {
 		return nil, 0, fmt.Errorf("none of the %d meetings has a transcript", len(meetings))

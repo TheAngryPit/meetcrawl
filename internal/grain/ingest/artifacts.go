@@ -32,7 +32,7 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 	skipped := 0
 	for _, summary := range recordings {
 		rec := summary.Recording
-		segments, err := client.TranscriptJSON(ctx, rec.ID)
+		segments, err := history.FetchTranscript(ctx, summary, rec.ID, client.TranscriptJSON)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -70,6 +70,9 @@ func BuildArtifacts(ctx context.Context, client api.Client, opts Options) ([]arc
 			Originals:       []history.OriginalRecord{original},
 			CalendarEventID: calendarID,
 		})
+		if err := history.StageTranscript(ctx, summary, out[len(out)-1]); err != nil {
+			return nil, 0, err
+		}
 	}
 	if len(out) == 0 {
 		return nil, 0, fmt.Errorf("none of the %d recordings has a transcript", len(recordings))

@@ -65,21 +65,27 @@ func (f File) valid() bool {
 type Reason string
 
 const (
-	Unsupported Reason = "unsupported"
-	Unavailable Reason = "unavailable"
-	Invalid     Reason = "invalid"
+	Unsupported    Reason = "unsupported"
+	Unavailable    Reason = "unavailable"
+	Invalid        Reason = "invalid"
+	DownloadDenied Reason = "download_denied"
+	Missing        Reason = "missing"
+	Failed         Reason = "failed"
 )
 
 type Report struct {
-	State       string `json:"state"`
-	Listed      int    `json:"listed"`
-	Captured    int    `json:"captured"`
-	Unchanged   int    `json:"unchanged"`
-	Unsupported int    `json:"unsupported"`
-	Unavailable int    `json:"unavailable"`
-	Invalid     int    `json:"invalid"`
-	Failed      int    `json:"failed"`
-	Bytes       int64  `json:"bytes"`
+	State          string `json:"state"`
+	Listed         int    `json:"listed"`
+	Captured       int    `json:"captured"`
+	Unchanged      int    `json:"unchanged"`
+	Unsupported    int    `json:"unsupported"`
+	Unavailable    int    `json:"unavailable"`
+	DownloadDenied int    `json:"download_denied,omitempty"`
+	Missing        int    `json:"missing,omitempty"`
+	ListingFailed  bool   `json:"listing_failed,omitempty"`
+	Invalid        int    `json:"invalid"`
+	Failed         int    `json:"failed"`
+	Bytes          int64  `json:"bytes"`
 }
 
 type Capture struct {
@@ -126,6 +132,10 @@ func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, e
 	return r, errors.Join(err, recordErr)
 }
 
+func (c *Capture) ListingFailed() {
+	c.report.ListingFailed = true
+}
+
 func (c *Capture) Skip(reason Reason) {
 	c.report.Listed++
 	switch reason {
@@ -133,6 +143,12 @@ func (c *Capture) Skip(reason Reason) {
 		c.report.Unsupported++
 	case Unavailable:
 		c.report.Unavailable++
+	case DownloadDenied:
+		c.report.Unavailable++
+		c.report.DownloadDenied++
+	case Missing:
+		c.report.Unavailable++
+		c.report.Missing++
 	case Invalid:
 		c.report.Invalid++
 	default:

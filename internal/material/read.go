@@ -65,6 +65,7 @@ or exists(select 1 from file_objects o where not exists(select 1 from file_captu
 		if json.Unmarshal([]byte(detail), &report) != nil || (report.State != "complete" && report.State != "partial" && report.State != "failed" && report.State != "unfinished") ||
 			report.Listed != report.Captured+report.Failed+report.Unsupported+report.Unavailable+report.Invalid ||
 			min(report.Captured, report.Failed, report.Unsupported, report.Unavailable, report.Invalid, report.Unchanged) < 0 ||
+			report.DownloadDenied < 0 || report.Missing < 0 || report.DownloadDenied > report.Unavailable-report.Missing ||
 			report.Unchanged > report.Captured || report.Bytes < 0 {
 			return nil, errCorrupt
 		}

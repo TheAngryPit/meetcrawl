@@ -13,7 +13,7 @@ import (
 )
 
 func HTTPClient(context.Context, string, TokenStore) (*http.Client, error) {
-	return &http.Client{Transport: &driveTransport{scenario: os.Getenv("DRIVE_SCENARIO")}}, nil
+	return &http.Client{Transport: &driveTransport{scenario: os.Getenv("MEDIA_SCENARIO")}}, nil
 }
 
 type driveTransport struct {

@@ -10,10 +10,10 @@ import tempfile
 
 def command(binary, home, *args, scenario="", fail=False):
     home.mkdir(exist_ok=True)
-    env = {"HOME": str(home), "PATH": os.environ["PATH"], "DRIVE_SCENARIO": scenario}
+    env = {"HOME": str(home), "PATH": os.environ["PATH"], "MEDIA_SCENARIO": scenario}
     result = subprocess.run([binary, "--json", *args], env=env, text=True,
                             capture_output=True, timeout=30)
-    for marker in ("private-clip", "private-error-marker", "panic:"):
+    for marker in ("private-clip", "synthetic-grain-marker", "private-error-marker", "panic:"):
         assert marker not in result.stderr + result.stdout, (scenario, result)
     assert (result.returncode != 0) == fail, (scenario, result)
     envelope = json.loads(result.stdout)
@@ -21,16 +21,21 @@ def command(binary, home, *args, scenario="", fail=False):
     return envelope.get("result")
 
 
-def check(root, production):
+def build_fixture(root, target, fixture):
     repo = Path(__file__).resolve().parents[1]
     overlay = root / "overlay.json"
     overlay.write_text(json.dumps({"Replace": {
-        str(repo / "internal/gmeet/oauth/http_client.go"):
-            str(repo / "testdata/fixtures/gdrive/http_client.go")
+        str(repo / target): str(repo / fixture)
     }}))
-    binary = root / "mock-drive"
+    binary = root / "mock-provider"
     subprocess.run(["go", "build", "-overlay", str(overlay), "-o", str(binary),
                     "./cmd/meetcrawl"], cwd=repo, check=True)
+    return binary
+
+
+def check(root, production):
+    binary = build_fixture(root, "internal/gmeet/oauth/http_client.go",
+                           "testdata/fixtures/gdrive/http_client.go")
     home, fresh = root / "capture", root / "restored"
     sync = ("sync", "--source", "gmeet", "--files")
     for mode, repeats in (("empty-page", 0), ("normal", 1), ("no-hash", 1), ("edit", 0)):
@@ -54,9 +59,14 @@ def check(root, production):
     assert result["listing_failed"] and result["state"] == "failed", result
     assert result["captured"] == result["unchanged"] == 1, result
 
+    recover(production, home, fresh, root, "gmeet")
+    print("Synthetic Drive recording capture, failures and offline recovery passed")
+
+
+def recover(production, home, fresh, root, source):
     def files(path):
         report = command(production, path, "status", "--coverage")
-        return next(p["local"]["files"] for p in report["providers"] if p["source"] == "gmeet")
+        return next(p["local"]["files"] for p in report["providers"] if p["source"] == source)
 
     before = files(home)
     assert before["objects"] == before["captures"] == 2 and before["invalid"] == 0, before
@@ -65,14 +75,13 @@ def check(root, production):
     command(production, fresh, "restore", "--repo", snapshot["repo"], "--key", snapshot["key"])
     assert files(fresh) == before
     out = root / "recovered"
-    command(production, fresh, "backup", "export", "--source", "gmeet", "--out", str(out))
+    command(production, fresh, "backup", "export", "--source", source, "--out", str(out))
     entries = json.loads((out / "manifest.json").read_text())
     assert len(entries) == 2 and all(e["kind"] == "recording" for e in entries)
     base = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isommp42\x00\x00\x00\x10mdatfixture"
     assert {(out / e["file"]).read_bytes() for e in entries} == {base+b"1", base+b"2"}
     assert all(hashlib.sha256((out / e["file"]).read_bytes()).hexdigest() == e["sha256"]
                for e in entries)
-    print("Synthetic Drive recording capture, failures and offline recovery passed")
 
 
 if __name__ == "__main__":

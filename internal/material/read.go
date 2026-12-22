@@ -43,6 +43,13 @@ func scan(ctx context.Context, db *sql.DB, visit func(File, io.Reader) error) (*
 		return nil, err
 	}
 	if tables == 0 {
+		var orphan bool
+		if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name='file_receipts')").Scan(&orphan); err != nil {
+			return nil, err
+		}
+		if orphan {
+			return nil, errCorrupt
+		}
 		return nil, nil
 	}
 	if tables != 4 {

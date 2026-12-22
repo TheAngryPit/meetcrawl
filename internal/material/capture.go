@@ -115,7 +115,7 @@ func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, e
 	if err != nil {
 		return Report{}, err
 	}
-	c := &Capture{ctx: ctx, db: db, runID: id, report: Report{Tracked: true}}
+	c := &Capture{ctx: ctx, db: db, runID: id}
 	err = visit(c)
 	if err == nil {
 		err = ctx.Err()
@@ -131,7 +131,9 @@ func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, e
 			err = errors.New("file sync incomplete or no files captured")
 		}
 	}
-	data, marshalErr := json.Marshal(r)
+	stored := r
+	stored.Tracked = true
+	data, marshalErr := json.Marshal(stored)
 	if marshalErr != nil {
 		return r, marshalErr
 	}

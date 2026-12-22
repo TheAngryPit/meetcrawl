@@ -238,6 +238,12 @@ def check_file_capture(root):
     conn.close()
     run(restored, "backup", fail=True)
     assert coverage(restored)["export-file"]["archive_state"] == "unreadable"
+    with sqlite3.connect(db) as conn:
+        for table in ("file_chunks", "file_captures", "file_objects", "file_runs"):
+            conn.execute(f"drop table {table}")
+    conn.close()
+    run(restored, "backup", fail=True)
+    assert coverage(restored)["export-file"]["archive_state"] == "unreadable"
     stamp = doc.stat().st_mtime_ns
     doc.write_bytes(b"%PDF-1.6\nupdated attachment\n%%EOF\n")
     os.utime(doc, ns=(stamp, stamp))

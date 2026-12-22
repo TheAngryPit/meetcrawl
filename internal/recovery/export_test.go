@@ -167,18 +167,19 @@ func TestExportCorruptOriginal(t *testing.T) {
 }
 
 func TestExportCorruptRecoveredFile(t *testing.T) {
+	const pdf = "%PDF-1.6\nsynthetic attachment\n%%EOF\n"
 	root := exportTestRoot(t)
 	archive := filepath.Join(root, "archive.db")
 	db := coverageFixture(t, archive, exportArchiveSchema)
 	if _, err := material.Run(t.Context(), db, func(c *material.Capture) error {
 		return c.Add(material.File{
 			SourceID: "doc", AssetID: "attachment", Revision: "r1", Kind: "attachment",
-			Name: "sample.pdf", ContentType: "application/pdf", Size: 1,
-		}, strings.NewReader("A"))
+			Name: "sample.pdf", ContentType: "application/pdf", Size: int64(len(pdf)),
+		}, strings.NewReader(pdf))
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), "update file_chunks set data = x'42'"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "update file_chunks set data = ?", []byte(strings.Replace(pdf, "synthetic", "SYNTHETIC", 1))); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

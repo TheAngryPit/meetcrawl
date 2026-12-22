@@ -56,6 +56,10 @@ func runCoverage(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 		return err
 	}
 	for _, p := range report.Providers {
+		scan := p.FileScan
+		if scan.Reason != "" {
+			fmt.Fprintf(w, "%s: files %s (%s)\n", p.Source, scan.State, scan.Reason)
+		}
 		if p.Local == nil {
 			if p.Index != nil && p.Index.Links > 0 {
 				fmt.Fprintf(w, "%s: %d indexed links without a readable archive\n", p.Source, p.Index.Links)
@@ -82,6 +86,11 @@ func runCoverage(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 			fmt.Fprintf(w, "%s: %d file captures, %d distinct objects, %d verified bytes, %d invalid objects\n", p.Source, f.Captures, f.Objects, f.VerifiedBytes, f.Invalid)
 			if f.LastSync != nil {
 				printFileReport(w, *f.LastSync)
+				if f.LastSync.Tracked {
+					fmt.Fprintf(w, "%s: %d distinct file captures in the latest attempt, %d retained from earlier attempts\n", p.Source, f.Observed, f.Retained)
+				} else {
+					fmt.Fprintf(w, "%s: file membership unknown for older scan\n", p.Source)
+				}
 			}
 		}
 		if i := p.Index; i != nil && i.Stale != nil && (*i.Stale+*i.Unindexed+*i.Orphaned) > 0 {

@@ -22,7 +22,42 @@ type Coverage struct {
 	Providers       []ProviderCoverage `json:"providers"`
 }
 
+type FileScan struct {
+	State  string `json:"state"`
+	Scope  string `json:"scope,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func fileScan(scope string, row ProviderCoverage) FileScan {
+	if scope == "" {
+		return FileScan{State: "unsupported", Reason: "adapter does not capture files directly"}
+	}
+	if row.Local == nil {
+		return FileScan{State: "unknown", Scope: scope, Reason: "archive " + row.ArchiveState}
+	}
+	files := row.Local.Files
+	if files == nil || files.LastSync == nil {
+		return FileScan{State: "not_scanned", Scope: scope, Reason: "no recorded file scan"}
+	}
+	if files.Invalid > 0 {
+		return FileScan{State: "invalid", Scope: scope, Reason: "stored files failed verification"}
+	}
+	scan := FileScan{Scope: scope, State: files.LastSync.State}
+	switch {
+	case files.LastSync.ListingFailed:
+		scan.Reason = "listing incomplete"
+	case scan.State == "unfinished":
+		scan.Reason = "scan did not finish"
+	case scan.State == "failed":
+		scan.Reason = "scan failed or captured no files"
+	case scan.State == "partial":
+		scan.Reason = "some files unavailable"
+	}
+	return scan
+}
+
 type ProviderCoverage struct {
+	FileScan     FileScan       `json:"file_scan"`
 	Source       string         `json:"source"`
 	ArchiveState string         `json:"archive_state"`
 	Local        *LocalCoverage `json:"local"`
@@ -119,6 +154,7 @@ func ReadCoverage(ctx context.Context, c config.Config) (Coverage, error) {
 		if indexRows != nil {
 			row.Index = compareCoverageIndex(indexRows[entry.Kind], artifacts)
 		}
+		row.FileScan = fileScan(entry.FileScope, row)
 		report.Providers = append(report.Providers, row)
 	}
 	return report, ctx.Err()

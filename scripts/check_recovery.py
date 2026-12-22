@@ -94,7 +94,13 @@ def check_all_sources(root):
     live, fresh = root / "all", root / "offline"
     fixtures = Path(__file__).resolve().parents[1] / "testdata" / "fixtures"
     run(live, "init")
-    assert all(p["local"] is None for p in coverage(live).values())
+    empty = coverage(live)
+    assert all(p["local"] is None for p in empty.values())
+    media = {"gmeet","grain","tldv","circleback","fireflies","export-file"}
+    for name,row in empty.items():
+        scan = row["file_scan"]
+        assert scan["state"] == ("unknown" if name in media else "unsupported")
+        assert scan["reason"]
     run(live, "sync", "--source", "openwhispr", "--source-db",
         str(fixtures / "openwhispr/supported/transcriptions.db"))
     for source in ("gmeet", "export-file", "grain", "granola", "fireflies",
@@ -109,6 +115,7 @@ def check_all_sources(root):
     assert sum(p["local"]["artifacts"] for p in report.values()) == 18
     assert sum(p["local"]["originals"]["rows"] for p in report.values()) == 17
     for name, row in report.items():
+        assert row["file_scan"]["state"] == ("not_scanned" if name in media else "unsupported")
         local = row["local"]
         assert local["records"] == {"openwhispr": 1, "gmeet": 2, "export-file": 4}.get(name, 1)
         assert local["records"] == local["last_sync"]["listed"] == local["last_sync"]["captured"]
@@ -227,18 +234,36 @@ def check_file_capture(root):
     first = run(live, "backup")
     restored = root / "only-media"
     run(restored, "restore", "--repo", first["repo"], "--key", first["key"])
-    local = coverage(restored)["export-file"]["local"]
+    row = coverage(restored)["export-file"]
+    assert row["file_scan"]["state"] == "complete"
+    local = row["local"]
     assert local["records"] == 0 and local["files"]["objects"] == 2
     assert local["files"]["verified_bytes"] == sum((src / n).stat().st_size for n in before)
     assert "private-name" not in json.dumps(local)
+    db, = restored.rglob("exportcrawl.db")
+    with sqlite3.connect(db) as conn:
+        for table in ("file_chunks", "file_captures", "file_objects"):
+            conn.execute(f"delete from {table}")
+    conn.close()
+    run(restored, "backup", fail=True)
+    assert coverage(restored)["export-file"]["archive_state"] == "unreadable"
+    with sqlite3.connect(db) as conn:
+        for table in ("file_chunks", "file_captures", "file_objects", "file_runs"):
+            conn.execute(f"drop table {table}")
+    conn.close()
+    run(restored, "backup", fail=True)
+    assert coverage(restored)["export-file"]["archive_state"] == "unreadable"
     stamp = doc.stat().st_mtime_ns
     doc.write_bytes(b"%PDF-1.6\nupdated attachment\n%%EOF\n")
     os.utime(doc, ns=(stamp, stamp))
     invalid = src / "invalid.pdf"
     invalid.write_bytes(b"synthetic text, not a document")
     run(live, *cmd, fail=True)
-    stats = coverage(live)["export-file"]["local"]["files"]
+    row = coverage(live)["export-file"]
+    assert row["file_scan"]["state"] == "failed"
+    stats = row["local"]["files"]
     assert stats["last_sync"]["invalid"] == 1 and stats["last_sync"]["state"] == "failed", stats
+    assert stats["observed_captures"] == 2 and stats["retained_captures"] == 1, stats
     assert stats["objects"] == 3 and stats["captures"] == 3, stats
     transcript = root / "single-transcript"
     transcript.mkdir()

@@ -13,6 +13,8 @@ import (
 var errCorrupt = errors.New("invalid file archive")
 
 type Coverage struct {
+	Observed      int     `json:"observed_captures"`
+	Retained      int     `json:"retained_captures"`
 	Captures      int     `json:"captures"`
 	Objects       int     `json:"objects"`
 	VerifiedBytes int64   `json:"verified_bytes"`
@@ -41,6 +43,13 @@ func scan(ctx context.Context, db *sql.DB, visit func(File, io.Reader) error) (*
 		return nil, err
 	}
 	if tables == 0 {
+		var orphan bool
+		if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name='file_receipts')").Scan(&orphan); err != nil {
+			return nil, err
+		}
+		if orphan {
+			return nil, errCorrupt
+		}
 		return nil, nil
 	}
 	if tables != 4 {
@@ -73,6 +82,9 @@ or exists(select 1 from file_objects o where not exists(select 1 from file_captu
 	}
 	files, err := manifests(ctx, db)
 	if err != nil {
+		return nil, err
+	}
+	if err := reconcileFiles(ctx, db, files, r); err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}

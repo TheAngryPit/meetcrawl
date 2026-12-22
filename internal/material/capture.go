@@ -45,7 +45,13 @@ create table if not exists file_runs (
   run_id integer primary key,
   started_at text not null,
   detail text not null
-);`
+);
+create table if not exists file_receipts (
+ run_id integer not null references file_runs,
+ ordinal integer not null,
+ identity blob not null,
+ primary key(run_id,ordinal)
+) without rowid;`
 
 type File struct {
 	SourceID, AssetID, Revision, Name, ContentType, Kind, SHA256 string
@@ -74,6 +80,7 @@ const (
 )
 
 type Report struct {
+	Tracked        bool   `json:"tracked,omitempty"`
 	State          string `json:"state"`
 	Listed         int    `json:"listed"`
 	Captured       int    `json:"captured"`
@@ -90,6 +97,7 @@ type Report struct {
 }
 
 type Capture struct {
+	runID  int64
 	ctx    context.Context
 	db     *sql.DB
 	report Report
@@ -99,7 +107,7 @@ func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, e
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return Report{}, err
 	}
-	res, err := db.ExecContext(ctx, `insert into file_runs(started_at,detail) values(?, '{"state":"unfinished"}')`, time.Now().UTC().Format(time.RFC3339Nano))
+	res, err := db.ExecContext(ctx, `insert into file_runs(started_at,detail) values(?, '{"state":"unfinished","tracked":true}')`, time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return Report{}, err
 	}
@@ -107,7 +115,7 @@ func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, e
 	if err != nil {
 		return Report{}, err
 	}
-	c := &Capture{ctx: ctx, db: db}
+	c := &Capture{ctx: ctx, db: db, runID: id}
 	err = visit(c)
 	if err == nil {
 		err = ctx.Err()
@@ -123,7 +131,9 @@ func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, e
 			err = errors.New("file sync incomplete or no files captured")
 		}
 	}
-	data, marshalErr := json.Marshal(r)
+	stored := r
+	stored.Tracked = true
+	data, marshalErr := json.Marshal(stored)
 	if marshalErr != nil {
 		return r, marshalErr
 	}
@@ -173,6 +183,9 @@ where c.source_id=? and c.asset_id=? and c.source_revision=? and c.sha256=? and 
 	}
 	if err == nil {
 		err = verifyObject(c.ctx, c.db, f, nil)
+	}
+	if err == nil {
+		err = c.record(c.db, f)
 	}
 	if err != nil {
 		c.Skip(Failed)
@@ -284,6 +297,9 @@ values(?,?,?,?,?,?,?,?) on conflict(source_id,asset_id,source_revision,sha256) d
 	}
 	inserted, err = res.RowsAffected()
 	if err != nil {
+		return false, err
+	}
+	if err := c.record(tx, f); err != nil {
 		return false, err
 	}
 	return inserted == 0, tx.Commit()

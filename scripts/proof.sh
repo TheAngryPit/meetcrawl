@@ -508,6 +508,7 @@ main() {
   python3 scripts/check_calendar_scope.py "${BINDIR}/meetcrawl"
   python3 scripts/check_rescheduled.py "${BINDIR}/meetcrawl"
   python3 -B scripts/check_backup_continuity.py "${BINDIR}/meetcrawl"
+  python3 -B scripts/check_transcript_inventory.py "${BINDIR}/meetcrawl"
   python3 scripts/check_recovery.py "${BINDIR}/meetcrawl"
   python3 scripts/check_drive_files.py "${BINDIR}/meetcrawl"
   python3 -B scripts/check_grain_files.py "${BINDIR}/meetcrawl"

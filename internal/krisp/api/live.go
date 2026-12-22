@@ -26,7 +26,7 @@ func NewLive(ctx context.Context, token string) (*LiveClient, error) {
 	}
 	_ = ctx
 	return &LiveClient{
-		http:    &http.Client{Timeout: 60 * time.Second},
+		http:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		token:   token,
 		baseURL: BaseURL,
 	}, nil
@@ -78,7 +78,9 @@ func (c *LiveClient) TranscriptItems(ctx context.Context, meetingID string) ([]T
 
 func (c *LiveClient) listMeetings(ctx context.Context) ([]MeetingSummary, error) {
 	var all []MeetingSummary
+	seenCursors := map[string]bool{}
 	cursor := ""
+	seenIDs := map[string]bool{}
 	for {
 		q := url.Values{}
 		q.Set("limit", "100")
@@ -90,7 +92,15 @@ func (c *LiveClient) listMeetings(ctx context.Context) ([]MeetingSummary, error)
 		if err := c.getJSON(ctx, path, &resp); err != nil {
 			return nil, err
 		}
+		if resp.Meetings == nil {
+			return nil, fmt.Errorf("krisp missing list")
+		}
 		for _, meeting := range resp.Meetings {
+			key := fmt.Sprint(meeting.ID)
+			if seenIDs[key] {
+				return nil, fmt.Errorf("krisp repeated identity")
+			}
+			seenIDs[key] = true
 			if err := ValidateMeetingSummary(meeting); err != nil {
 				return nil, err
 			}
@@ -100,6 +110,10 @@ func (c *LiveClient) listMeetings(ctx context.Context) ([]MeetingSummary, error)
 			break
 		}
 		cursor = strings.TrimSpace(*resp.NextCursor)
+		if seenCursors[cursor] {
+			return nil, fmt.Errorf("krisp repeated cursor")
+		}
+		seenCursors[cursor] = true
 	}
 	return all, nil
 }
@@ -114,7 +128,7 @@ func (c *LiveClient) getJSON(ctx context.Context, path string, out any) error {
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("krisp request failed")
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
@@ -125,13 +139,13 @@ func (c *LiveClient) getJSON(ctx context.Context, path string, out any) error {
 		return &AuthError{Status: resp.StatusCode}
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("krisp %s: %w", path, source.ErrHTTPNotFound)
+		return fmt.Errorf("krisp: %w", source.ErrHTTPNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("krisp %s: http %d", path, resp.StatusCode)
+		return fmt.Errorf("krisp: http %d", resp.StatusCode)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("krisp %s decode: %w", path, err)
+		return fmt.Errorf("krisp decode: %w", err)
 	}
 	return nil
 }

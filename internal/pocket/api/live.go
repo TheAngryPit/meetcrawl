@@ -27,7 +27,7 @@ func NewLive(ctx context.Context, token string) (*LiveClient, error) {
 	}
 	_ = ctx
 	return &LiveClient{
-		http:    &http.Client{Timeout: 60 * time.Second},
+		http:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		token:   token,
 		baseURL: BaseURL,
 	}, nil
@@ -81,6 +81,7 @@ func (c *LiveClient) listRecordings(ctx context.Context) ([]MeetingSummary, erro
 	var all []MeetingSummary
 	page := 1
 	const limit = 100
+	seenIDs := map[string]bool{}
 	for {
 		q := url.Values{}
 		q.Set("page", strconv.Itoa(page))
@@ -90,16 +91,30 @@ func (c *LiveClient) listRecordings(ctx context.Context) ([]MeetingSummary, erro
 		if err := c.getJSON(ctx, path, &resp); err != nil {
 			return nil, err
 		}
-		if !resp.Success && len(resp.Data) == 0 {
+		if !resp.Success {
 			return nil, fmt.Errorf("pocket list recordings: success=false")
 		}
+		if resp.Data == nil {
+			return nil, fmt.Errorf("pocket missing list")
+		}
 		for _, recording := range resp.Data {
+			key := fmt.Sprint(recording.ID)
+			if seenIDs[key] {
+				return nil, fmt.Errorf("pocket repeated identity")
+			}
+			seenIDs[key] = true
 			if err := ValidateMeetingSummary(recording); err != nil {
 				return nil, err
 			}
 			all = append(all, recording)
 		}
-		if !resp.Pagination.HasMore {
+		if resp.Pagination.Page != page || resp.Pagination.Limit <= 0 {
+			return nil, fmt.Errorf("pocket invalid pagination")
+		}
+		if resp.Pagination.HasMore == nil {
+			return nil, fmt.Errorf("pocket missing pagination state")
+		}
+		if !*resp.Pagination.HasMore {
 			break
 		}
 		page++
@@ -116,7 +131,7 @@ func (c *LiveClient) getJSON(ctx context.Context, path string, out any) error {
 		return err
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("pocket %s decode: %w", path, err)
+		return fmt.Errorf("pocket decode: %w", err)
 	}
 	return nil
 }
@@ -131,7 +146,7 @@ func (c *LiveClient) getRaw(ctx context.Context, path string) ([]byte, error) {
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("pocket request failed")
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
@@ -142,10 +157,10 @@ func (c *LiveClient) getRaw(ctx context.Context, path string) ([]byte, error) {
 		return nil, &AuthError{Status: resp.StatusCode}
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("pocket %s: %w", path, source.ErrHTTPNotFound)
+		return nil, fmt.Errorf("pocket: %w", source.ErrHTTPNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("pocket %s: http %d", path, resp.StatusCode)
+		return nil, fmt.Errorf("pocket: http %d", resp.StatusCode)
 	}
 	return raw, nil
 }

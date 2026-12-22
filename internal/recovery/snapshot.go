@@ -49,9 +49,13 @@ func List(repo string) ([]string, error) {
 		return nil, err
 	}
 	for _, e := range entries {
-		if e.IsDir() && strings.HasPrefix(e.Name(), "mc-") {
-			names = append(names, e.Name())
+		if !strings.HasPrefix(e.Name(), "mc-") {
+			continue
 		}
+		if !e.IsDir() {
+			return nil, errors.New("invalid snapshot directory")
+		}
+		names = append(names, e.Name())
 	}
 	return names, nil
 }
@@ -143,13 +147,11 @@ func pack(ctx context.Context, dir, name, recipient, path string) ([]string, err
 func part(name string, i int) string { return fmt.Sprintf("%s-%06d.age", name, i) }
 
 func Create(ctx context.Context, c config.Config, repo, key string) (string, error) {
-	names, err := List(repo)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(repo, 0700); err != nil {
-		return "", err
-	}
+	id, _, err := CreateDue(ctx, c, repo, key, 0, 0)
+	return id, err
+}
+
+func createLocked(ctx context.Context, c config.Config, repo, key string, names []string, required map[string]bool) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(key), 0700); err != nil {
 		return "", err
 	}
@@ -189,7 +191,7 @@ func Create(ctx context.Context, c config.Config, repo, key string) (string, err
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	id := time.Now().UTC().Format("mc-20060102T150405.000000000Z")
+	id := time.Now().UTC().Format(snapshotFormat)
 	m := inventory{1, id, c.Privacy, c.MCP, c.ExportFile.PrivacyClass, map[string][]string{}}
 	tmp, err := os.MkdirTemp("", "meetcrawl-capture-")
 	if err != nil {
@@ -198,7 +200,7 @@ func Create(ctx context.Context, c config.Config, repo, key string) (string, err
 	defer os.RemoveAll(tmp)
 	for name, path := range paths(c) {
 		info, err := os.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, os.ErrNotExist) && !required[name] {
 			continue
 		}
 		if err != nil {

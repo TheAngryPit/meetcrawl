@@ -117,6 +117,18 @@ meetcrawl backup verify
 
 Save the printed key file separately in a secure place. Copy the printed backup directory to a separate drive for protection against disk loss. **Losing the key makes recovery impossible.** The first backup creates the key. Each backup verifies a new encrypted snapshot and keeps earlier snapshots. There is no automatic upload or pruning.
 
+### Periodic backups
+
+After creating and verifying the first manual backup, you can have your scheduler run the following command as the archive owner. Use the same home directory, configuration, local backup directory and key each time. This command installs no background service.
+
+```sh
+meetcrawl --json backup --if-due 24h --max-snapshots 30
+```
+
+The example checks for new databases, changes to database or nonempty WAL timestamps, and changes to saved privacy and MCP settings. It creates a snapshot on a detected change or after 24 hours, whichever comes first. Preserved timestamps may hide a change until the deadline. The check runs only when invoked. A result of `current` means the latest snapshot passed verification and no new snapshot was due. A result of `backup` identifies the new verified snapshot.
+
+Monitor the exit code and stderr. Concurrent runs, missing sources, a different recovery key, unreadable inventories or a full snapshot allowance fail visibly. The example stops before creating a 31st snapshot and keeps all previous copies. Check available space and verify your earlier copies before raising the limit or starting a separate backup directory. If you intentionally retire a source or rotate the key, start a separate directory with a manual backup and keep the original directory and key together in your recovery plan.
+
 On a fresh installation, before running `init`, use the saved paths. Verify and restore select the latest snapshot unless you add `--snapshot ID`.
 
 ```sh

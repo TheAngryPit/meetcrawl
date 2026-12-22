@@ -76,6 +76,8 @@ meetcrawl status --coverage
 
 The command uses your existing Google authorization. It reports denied and missing files separately. If a folder listing fails, the command exits with an error and keeps the recordings it could verify elsewhere. Check the report before treating the archive as complete. To export the recordings, use `--source gmeet` in the export command below.
 
+For Grain, run `meetcrawl sync --source grain --files` to capture MP4s visible to the configured account, including recordings without transcripts. A download can redirect once to an approved HTTPS media host without forwarding the Grain token. Other destinations fail the run. Use `--source grain` when exporting.
+
 Put only the files you intend to archive in a dedicated local folder. Run this separately from transcript sync. It works even when no transcript exists.
 
 ```sh

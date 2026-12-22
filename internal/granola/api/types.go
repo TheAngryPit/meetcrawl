@@ -16,7 +16,7 @@ type NoteSummary struct {
 
 type ListNotesResponse struct {
 	Notes   []NoteSummary `json:"notes"`
-	HasMore bool          `json:"hasMore"`
+	HasMore *bool         `json:"hasMore"`
 	Cursor  *string       `json:"cursor"`
 }
 
@@ -35,7 +35,7 @@ type NoteDetail struct {
 
 type TranscriptPage struct {
 	Transcript []TranscriptItem `json:"transcript"`
-	HasMore    bool             `json:"hasMore"`
+	HasMore    *bool            `json:"hasMore"`
 	Cursor     *string          `json:"cursor"`
 }
 

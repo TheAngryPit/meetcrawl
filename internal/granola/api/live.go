@@ -26,7 +26,7 @@ func NewLive(ctx context.Context, token string) (*LiveClient, error) {
 	}
 	_ = ctx
 	return &LiveClient{
-		http:    &http.Client{Timeout: 60 * time.Second},
+		http:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		token:   token,
 		baseURL: BaseURL,
 	}, nil
@@ -60,6 +60,8 @@ func (c *LiveClient) ListNotesForSync(ctx context.Context) ([]NoteForSync, error
 func (c *LiveClient) listNotes(ctx context.Context) ([]NoteSummary, error) {
 	var all []NoteSummary
 	cursor := ""
+	seen := map[string]bool{}
+	byID := map[string]NoteSummary{}
 	for {
 		q := url.Values{}
 		if cursor != "" {
@@ -74,18 +76,46 @@ func (c *LiveClient) listNotes(ctx context.Context) ([]NoteSummary, error) {
 		if err := c.getJSON(ctx, path, &resp); err != nil {
 			return nil, err
 		}
+		if resp.Notes == nil {
+			return nil, errors.New("granola missing notes list")
+		}
 		for _, note := range resp.Notes {
 			if err := ValidateNoteSummary(note); err != nil {
 				return nil, err
 			}
+			if previous, ok := byID[note.ID]; ok {
+				if previous != note {
+					return nil, errors.New("granola note changed during listing")
+				}
+				continue
+			}
+			byID[note.ID] = note
 			all = append(all, note)
 		}
-		if !resp.HasMore || resp.Cursor == nil || strings.TrimSpace(*resp.Cursor) == "" {
+		next, err := nextPage(resp.HasMore, resp.Cursor, seen)
+		if err != nil {
+			return nil, err
+		}
+		if next == "" {
 			break
 		}
-		cursor = strings.TrimSpace(*resp.Cursor)
+		cursor = next
 	}
 	return all, nil
+}
+
+func nextPage(more *bool, cursor *string, seen map[string]bool) (string, error) {
+	if more == nil {
+		return "", errors.New("granola missing pagination state")
+	}
+	if !*more {
+		return "", nil
+	}
+	if cursor == nil || strings.TrimSpace(*cursor) == "" || seen[*cursor] {
+		return "", errors.New("granola invalid pagination cursor")
+	}
+	seen[*cursor] = true
+	return *cursor, nil
 }
 
 func (c *LiveClient) getNote(ctx context.Context, noteID string) (NoteDetail, error) {
@@ -94,8 +124,8 @@ func (c *LiveClient) getNote(ctx context.Context, noteID string) (NoteDetail, er
 	if err := c.getJSON(ctx, "/v1/notes/"+url.PathEscape(noteID), &detail); err != nil {
 		return NoteDetail{}, err
 	}
-	if strings.TrimSpace(detail.ID) == "" {
-		detail.ID = noteID
+	if detail.ID != noteID {
+		return NoteDetail{}, errors.New("granola mismatched note identity")
 	}
 	return detail, nil
 }
@@ -107,6 +137,7 @@ func (c *LiveClient) TranscriptItems(ctx context.Context, noteID string) ([]Tran
 	}
 	var all []TranscriptItem
 	cursor := ""
+	seen := map[string]bool{}
 	for {
 		q := url.Values{}
 		if cursor != "" {
@@ -124,21 +155,28 @@ func (c *LiveClient) TranscriptItems(ctx context.Context, noteID string) ([]Tran
 			}
 			return nil, err
 		}
-		for i, item := range page.Transcript {
+		if page.Transcript == nil {
+			return nil, errors.New("granola missing transcript list")
+		}
+		for _, item := range page.Transcript {
 			raw, err := json.Marshal(item)
 			if err != nil {
 				return nil, err
 			}
 			parsed, err := parseTranscriptItem(raw)
 			if err != nil {
-				return nil, fmt.Errorf("transcript item[%d]: %w", len(all)+i, err)
+				return nil, fmt.Errorf("transcript item[%d]: %w", len(all), err)
 			}
 			all = append(all, parsed)
 		}
-		if !page.HasMore || page.Cursor == nil || strings.TrimSpace(*page.Cursor) == "" {
+		next, err := nextPage(page.HasMore, page.Cursor, seen)
+		if err != nil {
+			return nil, err
+		}
+		if next == "" {
 			break
 		}
-		cursor = strings.TrimSpace(*page.Cursor)
+		cursor = next
 	}
 	return all, nil
 }
@@ -146,29 +184,32 @@ func (c *LiveClient) TranscriptItems(ctx context.Context, noteID string) ([]Tran
 func (c *LiveClient) getJSON(ctx context.Context, path string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
-		return err
+		return errors.New("granola request failed")
 	}
 	c.applyHeaders(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return errors.New("granola request failed")
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (32<<20)+1))
 	if err != nil {
-		return err
+		return errors.New("granola request failed")
+	}
+	if len(raw) > 32<<20 {
+		return errors.New("granola response too large")
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return &AuthError{Status: resp.StatusCode}
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("granola %s: %w", path, source.ErrHTTPNotFound)
+		return fmt.Errorf("granola: %w", source.ErrHTTPNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("granola %s: http %d", path, resp.StatusCode)
+		return fmt.Errorf("granola: http %d", resp.StatusCode)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("granola %s decode: %w", path, err)
+		return errors.New("granola invalid response")
 	}
 	return nil
 }

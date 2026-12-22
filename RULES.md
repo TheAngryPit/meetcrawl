@@ -50,6 +50,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 | Each archive contains only the executable, README and license in its versioned folder. | `scripts/check_release.py` during `make release-check` | Mac builds included workstation owner names and extended attributes. |
 | The owner can compare local captures to the index without writing to either. Last successful listing counts survive recovery. | `check_all_sources` in `scripts/check_recovery.py`, `TestSyncSkipsAMeetingWithoutATranscript` | Eight providers printed skipped transcript counts but lost them on exit. |
 | A meeting without a transcript is skipped and counted, and a sync that finds none keeps the archive. | `internal/meet/cli/syncdetail_test.go`, `internal/*/api/missing_test.go`, `internal/granola/sync/sync_test.go` | 2026-12-08: one meeting without a transcript aborted the whole sync in eight adapters. |
+| Granola notes and transcripts need a complete page sequence. Errors omit cursors and preserve the last successful archive. | `scripts/check_granola_pages.py` via `scripts/proof.sh` | Missing cursors silently truncated both lists. |
 
 ## Prose only (gaps)
 

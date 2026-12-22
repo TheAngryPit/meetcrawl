@@ -9,12 +9,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
+
 	"strings"
 	"time"
 )
-
-var linkNextCursorPattern = regexp.MustCompile(`<[^>]*[?&]cursor=([^>&]+)[^>]*>;\s*rel="next"`)
 
 type LiveClient struct {
 	http    *http.Client
@@ -29,7 +27,7 @@ func NewLive(ctx context.Context, token string) (*LiveClient, error) {
 	}
 	_ = ctx
 	return &LiveClient{
-		http:    &http.Client{Timeout: 60 * time.Second},
+		http:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		token:   token,
 		baseURL: BaseURL,
 	}, nil
@@ -79,7 +77,9 @@ func (c *LiveClient) TranscriptItems(ctx context.Context, meetingID string) ([]T
 
 func (c *LiveClient) listMeetings(ctx context.Context) ([]MeetingSummary, error) {
 	var all []MeetingSummary
+	seenCursors := map[string]bool{}
 	cursor := ""
+	seenIDs := map[string]bool{}
 	for {
 		q := url.Values{}
 		if cursor != "" {
@@ -94,71 +94,67 @@ func (c *LiveClient) listMeetings(ctx context.Context) ([]MeetingSummary, error)
 		if err != nil {
 			return nil, err
 		}
+		if page == nil {
+			return nil, fmt.Errorf("circleback missing list")
+		}
 		for _, meeting := range page {
+			key := fmt.Sprint(meeting.ID)
+			if seenIDs[key] {
+				return nil, fmt.Errorf("circleback repeated identity")
+			}
+			seenIDs[key] = true
 			if err := ValidateMeetingSummary(meeting); err != nil {
 				return nil, err
 			}
 			all = append(all, meeting)
 		}
-		next := parseNextCursor(linkHeader)
+		next, err := mediaCursor(linkHeader)
+		if err != nil {
+			return nil, err
+		}
 		if next == "" {
 			break
 		}
+		if seenCursors[next] {
+			return nil, fmt.Errorf("circleback repeated cursor")
+		}
+		seenCursors[next] = true
 		cursor = next
 	}
 	return all, nil
 }
 
 // parseNextCursor extracts the cursor query value from an RFC 8288 Link rel="next" header.
-func parseNextCursor(linkHeader string) string {
-	linkHeader = strings.TrimSpace(linkHeader)
-	if linkHeader == "" {
-		return ""
-	}
-	for _, part := range strings.Split(linkHeader, ",") {
-		part = strings.TrimSpace(part)
-		m := linkNextCursorPattern.FindStringSubmatch(part)
-		if len(m) == 2 {
-			decoded, err := url.QueryUnescape(m[1])
-			if err != nil {
-				return strings.TrimSpace(m[1])
-			}
-			return strings.TrimSpace(decoded)
-		}
-	}
-	return ""
-}
-
-func (c *LiveClient) getJSONWithLink(ctx context.Context, path string, out any) (string, error) {
+func (c *LiveClient) getJSONWithLink(ctx context.Context, path string, out any) ([]string, error) {
 	reqURL := strings.TrimRight(c.baseURL, "/") + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", err
+		return nil, fmt.Errorf("circleback request failed")
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return "", &AuthError{Status: resp.StatusCode}
+		return nil, &AuthError{Status: resp.StatusCode}
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return "", fmt.Errorf("circleback %s: %w", path, source.ErrHTTPNotFound)
+		return nil, fmt.Errorf("circleback: %w", source.ErrHTTPNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("circleback %s: http %d", path, resp.StatusCode)
+		return nil, fmt.Errorf("circleback: http %d", resp.StatusCode)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return "", fmt.Errorf("circleback %s decode: %w", path, err)
+		return nil, fmt.Errorf("circleback decode: %w", err)
 	}
-	return resp.Header.Get("Link"), nil
+	return resp.Header.Values("Link"), nil
 }
 
 func (c *LiveClient) getRaw(ctx context.Context, path string) ([]byte, error) {
@@ -171,7 +167,7 @@ func (c *LiveClient) getRaw(ctx context.Context, path string) ([]byte, error) {
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("circleback request failed")
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
@@ -182,10 +178,10 @@ func (c *LiveClient) getRaw(ctx context.Context, path string) ([]byte, error) {
 		return nil, &AuthError{Status: resp.StatusCode}
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("circleback %s: %w", path, source.ErrHTTPNotFound)
+		return nil, fmt.Errorf("circleback: %w", source.ErrHTTPNotFound)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("circleback %s: http %d", path, resp.StatusCode)
+		return nil, fmt.Errorf("circleback: http %d", resp.StatusCode)
 	}
 	return raw, nil
 }

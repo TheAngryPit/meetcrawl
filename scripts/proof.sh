@@ -503,6 +503,7 @@ main() {
   run_sync_ingest
   python3 -B scripts/check_reconciliation.py "${BINDIR}/meetcrawl"
   python3 -B scripts/check_granola_pages.py
+  python3 -B scripts/check_pagination.py
   python3 scripts/check_calendar_scope.py "${BINDIR}/meetcrawl"
   python3 scripts/check_rescheduled.py "${BINDIR}/meetcrawl"
   python3 -B scripts/check_backup_continuity.py "${BINDIR}/meetcrawl"

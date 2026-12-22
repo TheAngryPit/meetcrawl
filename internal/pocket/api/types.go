@@ -11,9 +11,9 @@ type listRecordingsResponse struct {
 }
 
 type paginationPayload struct {
-	HasMore bool `json:"has_more"`
-	Page    int  `json:"page"`
-	Limit   int  `json:"limit"`
+	HasMore *bool `json:"has_more"`
+	Page    int   `json:"page"`
+	Limit   int   `json:"limit"`
 }
 
 type recordingDetailResponse struct {

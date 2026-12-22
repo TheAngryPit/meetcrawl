@@ -115,6 +115,7 @@ func (c *LiveClient) Sentences(ctx context.Context, transcriptID string) ([]Sent
 func (c *LiveClient) listTranscripts(ctx context.Context) ([]TranscriptSummary, error) {
 	var all []TranscriptSummary
 	skip := 0
+	seenIDs := map[string]bool{}
 	for {
 		var payload struct {
 			Transcripts []TranscriptSummary `json:"transcripts"`
@@ -126,10 +127,17 @@ func (c *LiveClient) listTranscripts(ctx context.Context) ([]TranscriptSummary, 
 			return nil, err
 		}
 		batch := payload.Transcripts
+		if batch == nil || len(batch) > listPageSize {
+			return nil, fmt.Errorf("fireflies incomplete listing")
+		}
 		if len(batch) == 0 {
 			break
 		}
 		for _, summary := range batch {
+			if seenIDs[summary.ID] {
+				return nil, fmt.Errorf("fireflies repeated identity")
+			}
+			seenIDs[summary.ID] = true
 			if err := ValidateTranscriptSummary(summary); err != nil {
 				return nil, err
 			}
@@ -189,7 +197,7 @@ func (c *LiveClient) postGraphQL(ctx context.Context, query string, variables ma
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("fireflies request failed")
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, (32<<20)+1))
@@ -210,14 +218,7 @@ func (c *LiveClient) postGraphQL(ctx context.Context, query string, variables ma
 		return fmt.Errorf("fireflies graphql decode: %w", err)
 	}
 	if len(envelope.Errors) > 0 {
-		msg := strings.TrimSpace(envelope.Errors[0].Message)
-		if msg == "" {
-			msg = "graphql error"
-		}
-		if strings.Contains(strings.ToLower(msg), "unauthorized") || strings.Contains(strings.ToLower(msg), "authentication") {
-			return &AuthError{Status: resp.StatusCode}
-		}
-		return fmt.Errorf("fireflies graphql: %s", msg)
+		return fmt.Errorf("fireflies graphql returned an error")
 	}
 	if err := json.Unmarshal(envelope.Data, out); err != nil {
 		return fmt.Errorf("fireflies graphql data: %w", err)

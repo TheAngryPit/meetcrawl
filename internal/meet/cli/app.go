@@ -32,6 +32,7 @@ Commands:
   restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database
   sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket)
+             --files --source grain captures accessible Grain MP4 recordings
              --files --source gmeet captures MP4 files under configured Drive roots
              --files --source export-file --source-dir DIR imports recordings and attachments only
   index      Rebuild meetcrawl.db from registered source archives (optional --calendar-fixture or --reuse-calendar;

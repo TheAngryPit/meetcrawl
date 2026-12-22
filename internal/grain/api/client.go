@@ -24,6 +24,10 @@ func New(ctx context.Context, cfg gconfig.Config, fixtureDir string, deps Deps) 
 	if strings.TrimSpace(fixtureDir) != "" {
 		return NewFixture(fixtureDir)
 	}
+	return NewAuthorized(ctx, cfg, deps)
+}
+
+func NewAuthorized(ctx context.Context, cfg gconfig.Config, deps Deps) (*LiveClient, error) {
 	patRef := strings.TrimSpace(deps.PATRef)
 	if patRef == "" {
 		patRef = secret.AccountGrainPAT

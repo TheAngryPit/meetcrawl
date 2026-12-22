@@ -25,7 +25,7 @@ func NewLive(ctx context.Context, token string) (*LiveClient, error) {
 	}
 	_ = ctx
 	return &LiveClient{
-		http:    &http.Client{Timeout: 60 * time.Second},
+		http:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		token:   token,
 		baseURL: BaseURL,
 	}, nil
@@ -33,49 +33,34 @@ func NewLive(ctx context.Context, token string) (*LiveClient, error) {
 
 func (c *LiveClient) ListRecordings(ctx context.Context) ([]RecordingSummary, error) {
 	var all []RecordingSummary
-	cursor := ""
-	for {
-		body := map[string]any{
-			"include": map[string]bool{
-				"calendar_event": true,
-			},
+	err := c.walkRecordings(ctx, func(rec Recording) error {
+		if err := ValidateRecording(rec); err != nil {
+			return err
 		}
-		if cursor != "" {
-			body["cursor"] = cursor
+		start, err := parseRFC3339(rec.StartDatetime)
+		if err != nil {
+			return fmt.Errorf("recording %q start_datetime: %w", rec.ID, err)
 		}
-		var resp ListRecordingsResponse
-		if err := c.postJSON(ctx, "/recordings", body, &resp); err != nil {
-			return nil, err
-		}
-		for _, rec := range resp.Recordings {
-			if err := ValidateRecording(rec); err != nil {
-				return nil, err
-			}
-			start, err := parseRFC3339(rec.StartDatetime)
+		var end time.Time
+		if rec.EndDatetime != "" {
+			end, err = parseRFC3339(rec.EndDatetime)
 			if err != nil {
-				return nil, fmt.Errorf("recording %q start_datetime: %w", rec.ID, err)
+				return fmt.Errorf("recording %q end_datetime: %w", rec.ID, err)
 			}
-			var end time.Time
-			if rec.EndDatetime != "" {
-				end, err = parseRFC3339(rec.EndDatetime)
-				if err != nil {
-					return nil, fmt.Errorf("recording %q end_datetime: %w", rec.ID, err)
-				}
-			}
-			all = append(all, RecordingSummary{Recording: rec, Start: start, End: end})
 		}
-		if resp.Cursor == nil || strings.TrimSpace(*resp.Cursor) == "" {
-			break
-		}
-		cursor = strings.TrimSpace(*resp.Cursor)
+		all = append(all, RecordingSummary{Recording: rec, Start: start, End: end})
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return all, nil
 }
 
 func (c *LiveClient) TranscriptJSON(ctx context.Context, recordingID string) ([]TranscriptSegment, error) {
 	recordingID = strings.TrimSpace(recordingID)
-	if recordingID == "" {
-		return nil, fmt.Errorf("recording id is required")
+	if !safeRecordingID(recordingID) {
+		return nil, fmt.Errorf("invalid recording id")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/recordings/"+recordingID+"/transcript", nil)
 	if err != nil {
@@ -87,9 +72,12 @@ func (c *LiveClient) TranscriptJSON(ctx context.Context, recordingID string) ([]
 		return nil, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (32<<20)+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > 32<<20 {
+		return nil, fmt.Errorf("grain response too large")
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return nil, &AuthError{Status: resp.StatusCode}
@@ -119,9 +107,12 @@ func (c *LiveClient) postJSON(ctx context.Context, path string, body any, out an
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (32<<20)+1))
 	if err != nil {
 		return err
+	}
+	if len(raw) > 32<<20 {
+		return fmt.Errorf("grain response too large")
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return &AuthError{Status: resp.StatusCode}

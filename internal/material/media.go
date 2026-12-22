@@ -1,6 +1,7 @@
 package material
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"net"
@@ -39,7 +40,7 @@ var mediaClient = http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func OpenMedia(ctx context.Context, location string) (*http.Response, error) {
+func OpenMedia(ctx context.Context, location, provider string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
 	if err != nil {
 		return nil, errMedia
@@ -49,7 +50,11 @@ func OpenMedia(ctx context.Context, location string) (*http.Response, error) {
 		return nil, errMedia
 	}
 	host := strings.ToLower(u.Hostname())
-	if !strings.HasSuffix(host, ".grain.com") && !strings.HasSuffix(host, ".amazonaws.com") && !strings.HasSuffix(host, ".cloudfront.net") && host != "storage.googleapis.com" {
+	allowed := provider == "grain" && strings.HasSuffix(host, ".grain.com") ||
+		provider == "fireflies" && strings.HasSuffix(host, ".fireflies.ai") ||
+		provider == "tldv" && strings.HasSuffix(host, ".tldv.io") ||
+		provider == "circleback" && strings.HasSuffix(host, ".circleback.ai")
+	if !allowed && !strings.HasSuffix(host, ".amazonaws.com") && !strings.HasSuffix(host, ".cloudfront.net") && host != "storage.googleapis.com" {
 		return nil, errMedia
 	}
 	resp, err := mediaClient.Do(req)
@@ -57,4 +62,55 @@ func OpenMedia(ctx context.Context, location string) (*http.Response, error) {
 		return nil, errMedia
 	}
 	return resp, nil
+}
+
+func (sink *Capture) Download(ctx context.Context, provider, id, asset string, location *string) {
+	if location == nil || *location == "" {
+		sink.Skip(Unavailable)
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
+	defer cancel()
+	res, err := OpenMedia(ctx, *location, provider)
+	if err != nil {
+		sink.Skip(Failed)
+		return
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		sink.Skip(Missing)
+		return
+	}
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Range") != "" {
+		sink.Skip(Failed)
+		return
+	}
+	if res.ContentLength == 0 || res.ContentLength > MaxSize {
+		sink.Skip(Invalid)
+		return
+	}
+	r := bufio.NewReader(res.Body)
+	head, err := r.Peek(12)
+	if err != nil {
+		sink.Skip(Invalid)
+		return
+	}
+	mime := "video/mp4"
+	if asset == "audio" {
+		mime = "audio/mpeg"
+		switch {
+		case string(head[:3]) == "ID3" && head[3] >= 2 && head[3] <= 4, head[0] == 0xff && head[1]&0xe6 == 0xe2 && head[2]&0xf0 != 0xf0 && head[2]&12 != 12:
+		case string(head[4:8]) == "ftyp" && string(head[8:12]) == "M4A ":
+			mime = "audio/mp4"
+		case string(head[:4]) == "RIFF" && string(head[8:12]) == "WAVE":
+			mime = "audio/wav"
+		default:
+			sink.Skip(Invalid)
+			return
+		}
+	} else if string(head[4:8]) != "ftyp" {
+		sink.Skip(Invalid)
+		return
+	}
+	sink.Add(File{SourceID: id, AssetID: asset, Revision: "provider-unspecified", Kind: "recording", ContentType: mime, Size: res.ContentLength}, r)
 }

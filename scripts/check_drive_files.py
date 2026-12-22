@@ -13,7 +13,7 @@ def command(binary, home, *args, scenario="", fail=False):
     env = {"HOME": str(home), "PATH": os.environ["PATH"], "MEDIA_SCENARIO": scenario}
     result = subprocess.run([binary, "--json", *args], env=env, text=True,
                             capture_output=True, timeout=30)
-    for marker in ("private-clip", "synthetic-grain-marker", "private-error-marker", "panic:"):
+    for marker in ("synthetic-circleback-marker", "synthetic-tldv-key", "private-clip", "synthetic-grain-marker", "synthetic-fireflies-marker", "private-error-marker", "panic:"):
         assert marker not in result.stderr + result.stdout, (scenario, result)
     assert (result.returncode != 0) == fail, (scenario, result)
     envelope = json.loads(result.stdout)
@@ -68,6 +68,12 @@ def recover(production, home, fresh, root, source):
         report = command(production, path, "status", "--coverage")
         return next(p["local"]["files"] for p in report["providers"] if p["source"] == source)
 
+    for file in home.rglob("*"):
+        if file.is_file():
+            data = file.read_bytes()
+            for marker in (b"private-error-marker", b"synthetic-circleback-marker",
+                           b"synthetic-tldv-key", b"synthetic-grain-marker", b"synthetic-fireflies-marker"):
+                assert marker not in data
     before = files(home)
     assert before["objects"] == before["captures"] == 2 and before["invalid"] == 0, before
     assert before["last_sync"]["state"] == "failed"

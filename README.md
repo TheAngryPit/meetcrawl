@@ -78,6 +78,10 @@ The command uses your existing Google authorization. It reports denied and missi
 
 For Grain, run `meetcrawl sync --source grain --files` to capture MP4s visible to the configured account, including recordings without transcripts. A download can redirect once to an approved HTTPS media host without forwarding the Grain token. Other destinations fail the run. Use `--source grain` when exporting.
 
+For Fireflies, run `meetcrawl sync --source fireflies --files` to capture accessible audio and video. Each meeting has two possible files. An unavailable video counts separately even when audio is saved. The command requests fresh media links on each run and keeps the bytes in the archive. Export with `--source fireflies`.
+
+Use `meetcrawl sync --source circleback --files` or `meetcrawl sync --source tldv --files` for MP4 recordings. A missing recording link is reported as unavailable. If a link expires, rerun the command to request a new one. Downloads from unapproved hosts fail. The archive retains verified bytes independently of provider links.
+
 Put only the files you intend to archive in a dedicated local folder. Run this separately from transcript sync. It works even when no transcript exists.
 
 ```sh

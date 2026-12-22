@@ -25,6 +25,10 @@ func New(ctx context.Context, cfg fconfig.Config, fixtureDir string, deps Deps) 
 	if strings.TrimSpace(fixtureDir) != "" {
 		return NewFixture(fixtureDir)
 	}
+	return NewAuthorized(ctx, cfg, deps)
+}
+
+func NewAuthorized(ctx context.Context, cfg fconfig.Config, deps Deps) (*LiveClient, error) {
 	keyRef := strings.TrimSpace(deps.APIKeyRef)
 	if keyRef == "" {
 		keyRef = secret.AccountFirefliesAPIKey

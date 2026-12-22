@@ -13,7 +13,7 @@ func TestMediaRejectsPrivateDestinations(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{"http://media.grain.com/clip", "https://media.grain.com:9443/clip", "https://user@media.grain.com/clip", "https://grain.com.invalid/clip", "file:///tmp/clip", "/clip"} {
-		if _, err := OpenMedia(context.Background(), raw); err != errMedia {
+		if _, err := OpenMedia(context.Background(), raw, "grain"); err != errMedia {
 			t.Errorf("unexpected result for %q: %v", raw, err)
 		}
 	}

@@ -68,6 +68,21 @@ def check(root):
         run(fresh, "backup", fail=True)
     assert not failures, ("backup accepted deleted data", failures)
     assert tracked
+    # A previous binary records a successful sync without the inventory field.
+    run(live, *sync)
+    with sqlite3.connect(next(live.rglob("exportcrawl.db"))) as conn:
+        conn.execute("update sync_runs set detail=json_remove(detail, '$.inventory_rows') "
+                     "where id=(select max(id) from sync_runs)")
+    conn.close()
+    run(live, "backup")
+    run(live, *sync)
+    with sqlite3.connect(next(live.rglob("exportcrawl.db"))) as conn:
+        conn.execute("update sync_runs set detail=json_remove(detail, '$.inventory_rows') "
+                     "where id=(select max(id) from sync_runs)")
+        conn.execute("delete from transcript_inventory where category='revision'")
+    conn.close()
+    run(live, "backup", fail=True)
+    run(live, *sync, fail=True)
     with sqlite3.connect(next(live.rglob("exportcrawl.db"))) as conn:
         conn.execute("drop table transcript_inventory")
         conn.execute("update sync_runs set detail=json_remove(detail, '$.inventory_rows')")

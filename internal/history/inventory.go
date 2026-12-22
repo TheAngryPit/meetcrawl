@@ -44,7 +44,10 @@ func InspectInventory(ctx context.Context, db inventoryReader) (*Inventory, erro
 	}
 	var detail string
 	if runs {
-		err := db.QueryRowContext(ctx, `select coalesce(detail,'') from sync_runs where code=? order by id desc limit 1`, source.OutcomeOK).Scan(&detail)
+		// Older writers append a sync result without replacing the inventory.
+		err := db.QueryRowContext(ctx, `select detail from sync_runs where code=?
+ and case when json_valid(detail) then json_type(detail,'$.inventory_rows') is not null else 0 end
+ order by id desc limit 1`, source.OutcomeOK).Scan(&detail)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}

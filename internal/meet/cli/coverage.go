@@ -69,6 +69,12 @@ func runCoverage(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 		if o := p.Local.Originals; o != nil && (o.Invalid+o.Missing+o.Ambiguous > 0) {
 			fmt.Fprintf(w, "* %s: %d invalid originals, %d artifacts missing a matching original, %d with multiple candidates\n", p.Source, o.Invalid, o.Missing, o.Ambiguous)
 		}
+		if valid := p.Local.CurrentStateValid; valid != nil && !*valid {
+			fmt.Fprintf(w, "%s: current transcript state mismatch\n", p.Source)
+		}
+		if n := p.Local.InvalidRevisions; n > 0 {
+			fmt.Fprintf(w, "%s: %d invalid transcript revisions\n", p.Source, n)
+		}
 		if inv := p.Local.Inventory; inv != nil && inv.Missing > 0 {
 			fmt.Fprintf(w, "%s: %d of %d transcript inventory entries missing\n", p.Source, inv.Missing, inv.Expected)
 		}

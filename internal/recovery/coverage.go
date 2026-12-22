@@ -74,6 +74,7 @@ type SyncReconciliation struct {
 }
 
 type LocalCoverage struct {
+	history.StateCheck
 	Inventory          *history.Inventory    `json:"inventory"`
 	PendingTranscripts int                   `json:"pending_transcripts"`
 	Reconciliation     *SyncReconciliation   `json:"reconciliation,omitempty"`
@@ -262,6 +263,10 @@ func readCoverageArchive(ctx context.Context, db *sql.DB, kind source.Kind) (str
 		records[recordID(kind, id)] = true
 	}
 	counts := &LocalCoverage{Records: len(records), Artifacts: len(artifacts)}
+	counts.StateCheck, err = history.InspectState(ctx, db)
+	if err != nil {
+		return coverageUnreadable, nil, nil, err
+	}
 	counts.Inventory, err = history.InspectInventory(ctx, db)
 	if err != nil {
 		return coverageUnreadable, nil, nil, err

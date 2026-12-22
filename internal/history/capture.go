@@ -19,7 +19,11 @@ func RecordCapture(ctx context.Context, tx *sql.Tx, counts source.CaptureCounts,
 	if err != nil {
 		return err
 	}
-	detail, err := json.Marshal(captureDetail{CaptureCounts: counts, InventoryRows: n})
+	digest, err := currentDigest(ctx, tx)
+	if err != nil {
+		return err
+	}
+	detail, err := json.Marshal(captureDetail{CaptureCounts: counts, InventoryRows: n, CurrentState: digest})
 	if err != nil {
 		return err
 	}

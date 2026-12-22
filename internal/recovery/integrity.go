@@ -33,19 +33,13 @@ func checkContents(ctx context.Context, db *sql.DB, name string) error {
 	if err := checkHashes(ctx, db, "artifacts", "normalized_text"); err != nil {
 		return err
 	}
-	// Older archives predate original capture and revision history.
-	for _, payload := range []struct{ table, column string }{
-		{"originals", "content"},
-		{"artifact_revisions", "normalized_text"},
-	} {
-		var present bool
-		if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name=?)", payload.table).Scan(&present); err != nil {
+	var originals bool
+	if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name='originals')").Scan(&originals); err != nil {
+		return err
+	}
+	if originals {
+		if err := checkHashes(ctx, db, "originals", "content"); err != nil {
 			return err
-		}
-		if present {
-			if err := checkHashes(ctx, db, payload.table, payload.column); err != nil {
-				return err
-			}
 		}
 	}
 	if err := history.VerifyInventory(ctx, db); err != nil {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/meetcrawl/config"
 	"github.com/TheAngryPit/meetcrawl/internal/recovery"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
@@ -30,14 +31,19 @@ insert into artifacts values
  ('synthetic-doc#notes', 'r1', 'c1', 'p1'),
  ('synthetic-doc#transcript', 'r1', 'c2', 'p2'),
  ('other#notes', 'r2', 'c3', 'p3');
-create table artifact_revisions(source_id text);
-insert into artifact_revisions values ('synthetic-doc#notes');
 create table originals(source_id text, source_revision text, content blob, content_hash text);
 create table sync_runs(id integer primary key, code text, artifact_count integer, detail text);
 insert into sync_runs values
  (1,'ok',2,'{"listed":3,"captured":2,"no_transcript":1,"private_field":"private diagnostic"}'),
  (2,'error',0,'private diagnostic');
 `)
+	if err := history.EnsureSchema(t.Context(), gmeet); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gmeet.Exec(`insert into artifact_revisions(source_id,state_hash,fidelity,privacy_class,normalized_text,content_hash,provenance_hash,updated_at)
+ values('synthetic-doc#notes','invalid','notes','private','synthetic','c1','p1','test')`); err != nil {
+		t.Fatal(err)
+	}
 	for _, payload := range []string{"first", "second"} {
 		if _, err := gmeet.ExecContext(t.Context(), "insert into originals values ('synthetic-doc','r1',?,?)", []byte(payload), ck.SHA256Hex([]byte(payload))); err != nil {
 			t.Fatal(err)
@@ -91,7 +97,8 @@ insert into content_sources values
 	}
 	g := provider(t, report, "gmeet")
 	wantLocal := &recovery.LocalCoverage{
-		Records: 2, Artifacts: 3, Revisions: &one, LastSyncArtifacts: &two,
+		StateCheck: history.StateCheck{InvalidRevisions: 1},
+		Records:    2, Artifacts: 3, Revisions: &one, LastSyncArtifacts: &two,
 		Reconciliation: &recovery.SyncReconciliation{State: "unknown", Reason: "last successful sync predates capture identity tracking"},
 		Originals:      &recovery.OriginalCoverage{Rows: 3, Invalid: 1, Missing: 1, Ambiguous: 2, VerifiedBytes: 11},
 		LastSync:       &source.CaptureCounts{Listed: 3, Captured: 2, NoTranscript: 1},

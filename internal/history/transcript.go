@@ -37,6 +37,9 @@ func TranscriptOriginal[T any](sourceID, revision string, segments []T) (Origina
 
 // ReplaceTranscriptArtifacts writes normalized artifacts and typed transcript originals atomically.
 func ReplaceTranscriptArtifacts(ctx context.Context, tx *sql.Tx, artifacts []StoredArtifact, counts source.CaptureCounts, crawlerVersion string, finishedAt time.Time) error {
+	if err := VerifyInventory(ctx, tx); err != nil {
+		return err
+	}
 	updated := finishedAt.UTC().Format(time.RFC3339Nano)
 	for _, stored := range artifacts {
 		artifact := stored.Artifact

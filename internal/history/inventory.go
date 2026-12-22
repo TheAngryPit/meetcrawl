@@ -17,10 +17,12 @@ type Inventory struct {
 
 type captureDetail struct {
 	source.CaptureCounts
-	InventoryRows int `json:"inventory_rows"`
+	CurrentState  string `json:"current_state,omitempty"`
+	InventoryRows int    `json:"inventory_rows"`
 }
 
 type inventoryReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
@@ -87,13 +89,20 @@ func VerifyInventory(ctx context.Context, db inventoryReader) error {
 	if r != nil && r.Missing != 0 {
 		return fmt.Errorf("incomplete transcript inventory: %d missing entries", r.Missing)
 	}
+	check, err := InspectState(ctx, db)
+	if err != nil {
+		return err
+	}
+	if check.CurrentStateValid != nil && !*check.CurrentStateValid {
+		return errors.New("current transcript state mismatch")
+	}
+	if check.InvalidRevisions != 0 {
+		return errors.New("invalid transcript revision state")
+	}
 	return nil
 }
 
 func recordInventory(ctx context.Context, tx *sql.Tx) (int, error) {
-	if err := VerifyInventory(ctx, tx); err != nil {
-		return 0, err
-	}
 	if _, err := tx.ExecContext(ctx, `create table if not exists transcript_inventory (
  category text not null, source_id text not null, source_revision text not null,
  content_hash text not null, discriminator text not null,

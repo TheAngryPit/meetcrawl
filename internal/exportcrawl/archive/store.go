@@ -70,6 +70,9 @@ func (s *Store) Close() error {
 
 func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []StoredArtifact, originals []history.OriginalRecord, counts source.CaptureCounts, crawlerVersion string, finishedAt time.Time) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
+		if err := history.VerifyInventory(ctx, tx); err != nil {
+			return err
+		}
 		updated := finishedAt.UTC().Format(time.RFC3339Nano)
 		for _, stored := range artifacts {
 			artifact := stored.Artifact

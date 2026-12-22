@@ -137,6 +137,9 @@ func TestRejectDamagedObjects(t *testing.T) {
 		"update file_objects set size=size+1",
 		"delete from file_captures",
 		"delete from file_receipts",
+		"update file_receipts set metadata=null",
+		"update file_receipts set metadata=zeroblob(32)",
+		"alter table file_receipts drop column metadata",
 		"delete from file_runs",
 		"drop table file_receipts",
 		"update file_captures set source_id='wrong'",
@@ -190,5 +193,39 @@ func TestReuseRequiresVerifiedLocalContent(t *testing.T) {
 	}
 	if r, err := Run(ctx, db, retry); !errors.Is(err, errCorrupt) || r.Reused != 0 || r.Failed != 1 {
 		t.Fatal(r, err)
+	}
+}
+
+func TestMetadataReceiptsUpgradeOnRecapture(t *testing.T) {
+	ctx, db := t.Context(), archive(t)
+	f := video()
+	f.Name = "old.mp4"
+	add := func(c *Capture) error { return c.Add(f, bytes.NewReader([]byte("synthetic original"))) }
+	if _, err := Run(ctx, db, add); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`alter table file_receipts drop column metadata;
+ update file_runs set detail=json_remove(detail,'$.metadata_tracked')`); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		report, err := Inspect(ctx, db)
+		if err != nil || report.MetadataVerified != want || report.Captures != 1 || report.Objects != 1 {
+			t.Fatalf("metadata coverage: %+v, %v", report, err)
+		}
+	}
+	check(0)
+	f.Name = "different.mp4"
+	if _, err := Run(ctx, db, add); !errors.Is(err, errCorrupt) {
+		t.Fatalf("same identity with conflicting name: %v", err)
+	}
+	check(0)
+	f.Name = "old.mp4"
+	for range 2 {
+		if r, err := Run(ctx, db, add); err != nil || r.Unchanged != 1 {
+			t.Fatalf("repeat capture: %+v, %v", r, err)
+		}
+		check(1)
 	}
 }

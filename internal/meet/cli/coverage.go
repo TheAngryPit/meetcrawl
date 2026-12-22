@@ -93,6 +93,9 @@ func runCoverage(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 		}
 		if f := p.Local.Files; f != nil {
 			fmt.Fprintf(w, "%s: %d file captures, %d distinct objects, %d verified bytes, %d invalid objects\n", p.Source, f.Captures, f.Objects, f.VerifiedBytes, f.Invalid)
+			if n := f.Captures - f.MetadataVerified; n > 0 {
+				fmt.Fprintf(w, "%s: %d file captures without a metadata check\n", p.Source, n)
+			}
 			if f.LastSync != nil {
 				printFileReport(w, *f.LastSync)
 				if f.LastSync.Tracked {

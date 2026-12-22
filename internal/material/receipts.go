@@ -1,6 +1,7 @@
 package material
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -12,13 +13,34 @@ func receipt(f File) [32]byte {
 	return sha256.Sum256(data)
 }
 
+func metadataReceipt(f File) [32]byte {
+	data, _ := json.Marshal([]string{f.SourceID, f.AssetID, f.Revision, f.SHA256, f.Name, f.Kind, f.ContentType, f.capturedAt})
+	return sha256.Sum256(data)
+}
+
+func hasMetadataColumn(ctx context.Context, db *sql.DB) (bool, error) {
+	var present bool
+	err := db.QueryRowContext(ctx, "select exists(select 1 from pragma_table_info('file_receipts') where name='metadata')").Scan(&present)
+	return present, err
+}
+
 type recorder interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
 func (c *Capture) record(db recorder, f File) error {
-	key := receipt(f)
-	_, err := db.ExecContext(c.ctx, "insert into file_receipts(run_id,ordinal,identity) values(?,?,?)", c.runID, c.report.Captured, key[:])
+	err := db.QueryRowContext(c.ctx, `select captured_at from file_captures
+ where source_id=? and asset_id=? and source_revision=? and sha256=? and name=? and kind=? and content_type=?`,
+		f.SourceID, f.AssetID, f.Revision, f.SHA256, f.Name, f.Kind, f.ContentType).Scan(&f.capturedAt)
+	if err == sql.ErrNoRows {
+		return errCorrupt
+	}
+	if err != nil {
+		return err
+	}
+	key, meta := receipt(f), metadataReceipt(f)
+	_, err = db.ExecContext(c.ctx, "insert into file_receipts(run_id,ordinal,identity,metadata) values(?,?,?,?)", c.runID, c.report.Captured, key[:], meta[:])
 	return err
 }
 
@@ -33,9 +55,14 @@ func reconcileFiles(ctx context.Context, db *sql.DB, files []File, coverage *Cov
 		}
 		return nil
 	}
-	keys := make(map[[32]byte]int64, len(files))
+	type entry struct {
+		size     int64
+		metadata [32]byte
+		verified bool
+	}
+	keys := make(map[[32]byte]entry, len(files))
 	for _, f := range files {
-		keys[receipt(f)] = f.Size
+		keys[receipt(f)] = entry{size: f.Size, metadata: metadataReceipt(f)}
 	}
 	var orphan bool
 	if err := db.QueryRowContext(ctx, `select exists(select 1 from file_receipts p left join file_runs r using(run_id) where r.run_id is null)`).Scan(&orphan); err != nil {
@@ -44,7 +71,15 @@ func reconcileFiles(ctx context.Context, db *sql.DB, files []File, coverage *Cov
 	if orphan {
 		return errCorrupt
 	}
-	rows, err := db.QueryContext(ctx, `select r.run_id,r.detail,p.ordinal,p.identity
+	hasMetadata, err := hasMetadataColumn(ctx, db)
+	if err != nil {
+		return err
+	}
+	column := "null"
+	if hasMetadata {
+		column = "p.metadata"
+	}
+	rows, err := db.QueryContext(ctx, `select r.run_id,r.detail,p.ordinal,p.identity,`+column+`
  from file_runs r left join file_receipts p using(run_id)
  order by r.run_id,p.ordinal`)
 	if err != nil {
@@ -63,8 +98,8 @@ func reconcileFiles(ctx context.Context, db *sql.DB, files []File, coverage *Cov
 		var id int64
 		var detail string
 		var ordinal sql.NullInt64
-		var key []byte
-		if err := rows.Scan(&id, &detail, &ordinal, &key); err != nil {
+		var key, meta []byte
+		if err := rows.Scan(&id, &detail, &ordinal, &key, &meta); err != nil {
 			return err
 		}
 		if id != current {
@@ -85,13 +120,23 @@ func reconcileFiles(ctx context.Context, db *sql.DB, files []File, coverage *Cov
 			return errCorrupt
 		}
 		hash := [32]byte(key)
-		n, ok := keys[hash]
+		e, ok := keys[hash]
 		if !ok {
 			return errCorrupt
 		}
+		if run.MetadataTracked || meta != nil {
+			if !bytes.Equal(meta, e.metadata[:]) {
+				return errCorrupt
+			}
+			if !e.verified {
+				coverage.MetadataVerified++
+				e.verified = true
+				keys[hash] = e
+			}
+		}
 		observed[hash] = true
 		count++
-		size += n
+		size += e.size
 	}
 	if err := rows.Err(); err != nil {
 		return err

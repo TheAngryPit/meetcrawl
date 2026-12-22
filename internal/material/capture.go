@@ -51,10 +51,12 @@ create table if not exists file_receipts (
  run_id integer not null references file_runs,
  ordinal integer not null,
  identity blob not null,
+ metadata blob,
  primary key(run_id,ordinal)
 ) without rowid;`
 
 type File struct {
+	capturedAt                                                   string
 	SourceID, AssetID, Revision, Name, ContentType, Kind, SHA256 string
 	Size                                                         int64
 }
@@ -81,20 +83,21 @@ const (
 )
 
 type Report struct {
-	Tracked        bool   `json:"tracked,omitempty"`
-	State          string `json:"state"`
-	Listed         int    `json:"listed"`
-	Captured       int    `json:"captured"`
-	Reused         int    `json:"reused,omitempty"`
-	Unchanged      int    `json:"unchanged"`
-	Unsupported    int    `json:"unsupported"`
-	Unavailable    int    `json:"unavailable"`
-	DownloadDenied int    `json:"download_denied,omitempty"`
-	Missing        int    `json:"missing,omitempty"`
-	ListingFailed  bool   `json:"listing_failed,omitempty"`
-	Invalid        int    `json:"invalid"`
-	Failed         int    `json:"failed"`
-	Bytes          int64  `json:"bytes"`
+	MetadataTracked bool   `json:"metadata_tracked,omitempty"`
+	Tracked         bool   `json:"tracked,omitempty"`
+	State           string `json:"state"`
+	Listed          int    `json:"listed"`
+	Captured        int    `json:"captured"`
+	Reused          int    `json:"reused,omitempty"`
+	Unchanged       int    `json:"unchanged"`
+	Unsupported     int    `json:"unsupported"`
+	Unavailable     int    `json:"unavailable"`
+	DownloadDenied  int    `json:"download_denied,omitempty"`
+	Missing         int    `json:"missing,omitempty"`
+	ListingFailed   bool   `json:"listing_failed,omitempty"`
+	Invalid         int    `json:"invalid"`
+	Failed          int    `json:"failed"`
+	Bytes           int64  `json:"bytes"`
 }
 
 type Capture struct {
@@ -105,10 +108,22 @@ type Capture struct {
 }
 
 func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, error) {
+	if _, _, err := loadManifest(ctx, db); err != nil {
+		return Report{}, err
+	}
 	if _, err := db.ExecContext(ctx, schema); err != nil {
 		return Report{}, err
 	}
-	res, err := db.ExecContext(ctx, `insert into file_runs(started_at,detail) values(?, '{"state":"unfinished","tracked":true}')`, time.Now().UTC().Format(time.RFC3339Nano))
+	hasMetadata, err := hasMetadataColumn(ctx, db)
+	if err != nil {
+		return Report{}, err
+	}
+	if !hasMetadata {
+		if _, err := db.ExecContext(ctx, "alter table file_receipts add column metadata blob"); err != nil {
+			return Report{}, err
+		}
+	}
+	res, err := db.ExecContext(ctx, `insert into file_runs(started_at,detail) values(?, '{"state":"unfinished","tracked":true,"metadata_tracked":true}')`, time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return Report{}, err
 	}
@@ -134,6 +149,7 @@ func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, e
 	}
 	stored := r
 	stored.Tracked = true
+	stored.MetadataTracked = true
 	data, marshalErr := json.Marshal(stored)
 	if marshalErr != nil {
 		return r, marshalErr

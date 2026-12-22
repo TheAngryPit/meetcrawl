@@ -205,6 +205,41 @@ def check_inconsistent_sources(root):
     run(live, "backup", "verify")
 
 
+def check_file_metadata(root):
+    live, src = root / "metadata", root / "metadata-source"
+    src.mkdir()
+    run(live, "init")
+    for name in ("first.pdf", "second.pdf"):
+        (src / name).write_bytes(b"%PDF-1.6\nsynthetic attachment\n%%EOF\n")
+    sync = ("sync", "--source", "export-file", "--files", "--source-dir", str(src))
+    run(live, *sync)
+    snap = run(live, "backup")
+    failures = []
+    for field, value in (("name", "different.pdf"), ("kind", "recording"),
+                         ("content_type", "video/mp4"), ("captured_at", "2020-02-01T00:00:00Z")):
+        home = root / ("damaged-" + field)
+        run(home, "restore", "--repo", snap["repo"], "--key", snap["key"])
+        db, = home.rglob("exportcrawl.db")
+        with sqlite3.connect(db) as conn:
+            assert conn.execute(f"update file_captures set {field}=? where name='first.pdf'", (value,)).rowcount == 1
+        conn.close()
+        try:
+            run(home, "backup", fail=True)
+        except AssertionError:
+            failures.append(field)
+            continue
+        assert run(home, "backup", "list") == []
+        assert coverage(home)["export-file"]["archive_state"] == "unreadable"
+        dest = home / "export"
+        run(home, "backup", "export", "--source", "export-file", "--out", str(dest), fail=True)
+        assert not dest.exists()
+        run(home, *sync, fail=True)
+        run(home, "backup", fail=True)
+    assert not failures, ("backup accepted changed file metadata", failures)
+    stats = coverage(live)["export-file"]["local"]["files"]
+    assert stats["objects"] == 1 and stats["metadata_verified"] == stats["captures"] == 2
+
+
 def check_file_capture(root):
     import wave
 
@@ -326,6 +361,7 @@ def check_linked_export(root):
 
 
 with tempfile.TemporaryDirectory() as work:
+    check_file_metadata(Path(work))
     check_file_capture(Path(work))
     check_linked_export(Path(work))
     check_inconsistent_sources(Path(work))

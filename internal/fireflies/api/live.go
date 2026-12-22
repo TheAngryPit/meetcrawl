@@ -218,6 +218,12 @@ func (c *LiveClient) postGraphQL(ctx context.Context, query string, variables ma
 		return fmt.Errorf("fireflies graphql decode: %w", err)
 	}
 	if len(envelope.Errors) > 0 {
+		for _, item := range envelope.Errors {
+			message := strings.ToLower(item.Message)
+			if strings.Contains(message, "unauthorized") || strings.Contains(message, "authentication") {
+				return &AuthError{Status: resp.StatusCode}
+			}
+		}
 		return fmt.Errorf("fireflies graphql returned an error")
 	}
 	if err := json.Unmarshal(envelope.Data, out); err != nil {

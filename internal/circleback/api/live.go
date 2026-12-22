@@ -124,7 +124,6 @@ func (c *LiveClient) listMeetings(ctx context.Context) ([]MeetingSummary, error)
 	return all, nil
 }
 
-// parseNextCursor extracts the cursor query value from an RFC 8288 Link rel="next" header.
 func (c *LiveClient) getJSONWithLink(ctx context.Context, path string, out any) ([]string, error) {
 	reqURL := strings.TrimRight(c.baseURL, "/") + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)

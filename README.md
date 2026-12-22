@@ -84,6 +84,8 @@ meetcrawl sync --source gmeet --files
 meetcrawl status --coverage
 ```
 
+To include PDF attachments, set `include_pdf_attachments = true` in the existing `[gmeet]` section. This downloads every accessible PDF in those folders, even without a meeting link. Leave the option unset to keep PDF downloads off. The importer checks PDF headers and end markers. It does not inspect the document for unsafe content.
+
 The command uses your existing Google authorization. Rerunning after an interruption checks completed recordings against Drive metadata and verifies the local bytes before reusing them. Without a Drive SHA-256 digest the command downloads the recording again. It reports denied and missing files separately. If a folder listing fails, the command exits with an error and keeps the recordings it could verify elsewhere. Check the report before treating the archive as complete. To export the recordings, use `--source gmeet` in the export command below.
 
 For Grain, run `meetcrawl sync --source grain --files` to capture MP4s visible to the configured account, including recordings without transcripts. A download can redirect once to an approved HTTPS media host without forwarding the Grain token. Other destinations fail the run. Use `--source grain` when exporting.

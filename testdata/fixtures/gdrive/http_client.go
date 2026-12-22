@@ -31,6 +31,10 @@ func (d *driveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if d.scenario == "edit" {
 		data[len(data)-1] = '2'
 	}
+	pdf := []byte("%PDF-1.6\nsynthetic attachment\n%%EOF\n")
+	if d.scenario == "pdf-broken" {
+		pdf = []byte("%PDF-1.6\nmissing footer")
+	}
 	recording := func(id string, allowed bool) map[string]any {
 		return map[string]any{"id": id, "name": "private-clip.mp4", "mimeType": "video/mp4",
 			"version": "5", "size": fmt.Sprint(len(data)), "sha256Checksum": fmt.Sprintf("%x", sha256.Sum256(data)),
@@ -84,6 +88,15 @@ func (d *driveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			if !strings.Contains(q.Get("fields"), "canDownload") || !strings.Contains(q.Get("fields"), "sha256Checksum") {
 				panic("missing Drive metadata")
 			}
+			if strings.HasPrefix(d.scenario, "pdf") {
+				attachment := recording("pdf", true)
+				attachment["mimeType"] = "application/pdf"
+				attachment["name"] = "private-attachment.pdf"
+				attachment["size"] = fmt.Sprint(len(pdf))
+				attachment["sha256Checksum"] = fmt.Sprintf("%x", sha256.Sum256(pdf))
+				body = jsonBody(map[string]any{"files": []any{attachment}})
+				break
+			}
 			clip := recording("clip", true)
 			switch d.scenario {
 			case "damaged", "truncated", "redirect":
@@ -98,6 +111,12 @@ func (d *driveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		default:
 			panic("unexpected folder")
 		}
+	case "/drive/v3/files/pdf":
+		if d.scenario == "pdf-disabled" || d.scenario == "pdf-reuse" || q.Get("alt") != "media" {
+			panic("unexpected PDF download")
+		}
+		headers.Set("Content-Type", "application/pdf")
+		body = pdf
 	case "/drive/v3/files/gone":
 		code = 404
 		body = []byte(`{"error":{"code":404,"message":"private-error-marker"}}`)

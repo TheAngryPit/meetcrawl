@@ -47,11 +47,12 @@ type OpenWhisprSection struct {
 
 // GMeetSection holds Google Meet / Gemini ingest settings; archive path stays gmeetcrawl_db.
 type GMeetSection struct {
-	CacheDir        string   `toml:"cache_dir,omitempty" json:"cache_dir,omitempty"`
-	LogDir          string   `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
-	MeetFolderRoots []string `toml:"meet_folder_roots,omitempty" json:"meet_folder_roots,omitempty"`
-	OAuthClientPath string   `toml:"oauth_client_path,omitempty" json:"oauth_client_path,omitempty"`
-	TokenPath       string   `toml:"token_path,omitempty" json:"token_path,omitempty"`
+	CacheDir              string   `toml:"cache_dir,omitempty" json:"cache_dir,omitempty"`
+	LogDir                string   `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
+	IncludePDFAttachments bool     `toml:"include_pdf_attachments,omitempty" json:"include_pdf_attachments,omitempty"`
+	MeetFolderRoots       []string `toml:"meet_folder_roots,omitempty" json:"meet_folder_roots,omitempty"`
+	OAuthClientPath       string   `toml:"oauth_client_path,omitempty" json:"oauth_client_path,omitempty"`
+	TokenPath             string   `toml:"token_path,omitempty" json:"token_path,omitempty"`
 }
 
 // ExportFileSection holds export-file ingest settings; archive path stays exportcrawl_db.
@@ -587,13 +588,14 @@ func (c Config) WhispConfig() wconfig.Config {
 // GMeetConfig projects the unified config into gmeetcrawl archive settings.
 func (c Config) GMeetConfig() gconfig.Config {
 	return gconfig.Config{
-		Version:         c.Version,
-		DBPath:          c.GmeetcrawlDB,
-		CacheDir:        c.GMeet.CacheDir,
-		LogDir:          c.GMeet.LogDir,
-		MeetFolderRoots: append([]string(nil), c.GMeet.MeetFolderRoots...),
-		OAuthClientPath: c.GMeet.OAuthClientPath,
-		TokenPath:       c.GMeet.TokenPath,
+		Version:               c.Version,
+		DBPath:                c.GmeetcrawlDB,
+		CacheDir:              c.GMeet.CacheDir,
+		LogDir:                c.GMeet.LogDir,
+		IncludePDFAttachments: c.GMeet.IncludePDFAttachments,
+		MeetFolderRoots:       append([]string(nil), c.GMeet.MeetFolderRoots...),
+		OAuthClientPath:       c.GMeet.OAuthClientPath,
+		TokenPath:             c.GMeet.TokenPath,
 	}
 }
 

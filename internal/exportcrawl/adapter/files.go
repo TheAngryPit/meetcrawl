@@ -263,25 +263,22 @@ func (f localFormat) matches(file *os.File, head []byte, size int64) (bool, erro
 	detected := http.DetectContentType(head)
 	switch f.contentType {
 	case "application/pdf":
-		if detected != f.contentType || len(head) < 14 || head[5] < '1' || head[5] > '2' || head[6] != '.' || head[7] < '0' || head[7] > '9' {
-			return false, nil
-		}
-		return localSuffix(file, size, 1024, []byte("%%EOF"), true)
+		return material.ValidPDF(file, size)
 	case "image/jpeg":
 		if detected != f.contentType || size < 12 {
 			return false, nil
 		}
-		return localSuffix(file, size, 2, []byte{0xff, 0xd9}, false)
+		return localSuffix(file, size, 2, []byte{0xff, 0xd9})
 	case "image/png":
 		if detected != f.contentType || size < 45 || !bytes.Equal(head[8:16], []byte("\x00\x00\x00\x0dIHDR")) {
 			return false, nil
 		}
-		return localSuffix(file, size, 12, []byte("\x00\x00\x00\x00IEND\xae\x42\x60\x82"), false)
+		return localSuffix(file, size, 12, []byte("\x00\x00\x00\x00IEND\xae\x42\x60\x82"))
 	case "image/gif":
 		if detected != f.contentType || size < 20 {
 			return false, nil
 		}
-		return localSuffix(file, size, 1, []byte{0x3b}, false)
+		return localSuffix(file, size, 1, []byte{0x3b})
 	case "audio/wav":
 		return detected == "audio/wave" && size >= 44 && riffSizeMatches(head, size), nil
 	case "image/webp":
@@ -303,13 +300,10 @@ func (f localFormat) matches(file *os.File, head []byte, size int64) (bool, erro
 	}
 }
 
-func localSuffix(file *os.File, size int64, limit int, suffix []byte, trim bool) (bool, error) {
+func localSuffix(file *os.File, size int64, limit int, suffix []byte) (bool, error) {
 	buf := make([]byte, int(min(size, int64(limit))))
 	if _, err := file.ReadAt(buf, size-int64(len(buf))); err != nil {
 		return false, err
-	}
-	if trim {
-		buf = bytes.TrimSpace(buf)
 	}
 	return bytes.HasSuffix(buf, suffix), nil
 }

@@ -31,6 +31,6 @@ func (a Adapter) SyncFiles(ctx context.Context) (material.Report, error) {
 	}
 	defer store.Close()
 	return store.CaptureFiles(ctx, func(sink *material.Capture) error {
-		return client.CaptureRecordings(ctx, a.Config.MeetFolderRoots, sink)
+		return client.CaptureFiles(ctx, a.Config.MeetFolderRoots, a.Config.IncludePDFAttachments, sink)
 	})
 }

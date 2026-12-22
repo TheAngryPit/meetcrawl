@@ -55,8 +55,10 @@ func (c *LiveClient) captureRecording(ctx context.Context, f *drive.File, sink *
 		if errors.As(err, &apiErr) {
 			switch apiErr.Code {
 			case http.StatusForbidden:
-				sink.Skip(material.DownloadDenied)
-				return nil
+				if len(apiErr.Errors) == 1 && apiErr.Errors[0].Reason == "insufficientFilePermissions" {
+					sink.Skip(material.DownloadDenied)
+					return nil
+				}
 			case http.StatusNotFound:
 				sink.Skip(material.Missing)
 				return nil

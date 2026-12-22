@@ -97,6 +97,14 @@ func (d *driveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	case "/drive/v3/files/gone":
 		code = 404
 		body = []byte(`{"error":{"code":404,"message":"private-error-marker"}}`)
+		if d.scenario == "quota" || d.scenario == "forbidden" {
+			reason := "userRateLimitExceeded"
+			if d.scenario == "forbidden" {
+				reason = "insufficientFilePermissions"
+			}
+			code = 403
+			body = []byte(fmt.Sprintf(`{"error":{"code":403,"message":"private-error-marker","errors":[{"reason":"%s"}]}}`, reason))
+		}
 	case "/drive/v3/files/clip":
 		if q.Get("alt") != "media" {
 			body = jsonBody(recording("clip", true))

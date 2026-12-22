@@ -13,7 +13,7 @@ def command(binary, home, *args, scenario="", fail=False):
     env = {"HOME": str(home), "PATH": os.environ["PATH"], "MEDIA_SCENARIO": scenario}
     result = subprocess.run([binary, "--json", *args], env=env, text=True,
                             capture_output=True, timeout=30)
-    for marker in ("synthetic-circleback-marker", "synthetic-tldv-key", "private-clip", "synthetic-grain-marker", "synthetic-fireflies-marker", "private-error-marker", "panic:"):
+    for marker in ("synthetic-circleback-marker", "synthetic-tldv-key", "private-clip", "private-attachment", "synthetic-grain-marker", "synthetic-fireflies-marker", "private-error-marker", "panic:"):
         assert marker not in result.stderr + result.stdout, (scenario, result)
     assert (result.returncode != 0) == fail, (scenario, result)
     envelope = json.loads(result.stdout)
@@ -38,6 +38,25 @@ def check(root, production):
                            "testdata/fixtures/gdrive/http_client.go")
     home, fresh = root / "capture", root / "restored"
     sync = ("sync", "--source", "gmeet", "--files")
+    pdf_home = root / "pdf-home"
+    command(binary, pdf_home, "init")
+    disabled = command(binary, pdf_home, *sync, scenario="pdf-disabled", fail=True)
+    assert disabled["unsupported"] == 1 and disabled["captured"] == 0
+    config, = pdf_home.rglob("config.toml")
+    config.write_text(config.read_text().replace("[gmeet]", "[gmeet]\ninclude_pdf_attachments = true"))
+    result = command(binary, pdf_home, *sync, scenario="pdf")
+    assert result["captured"] == 1
+    assert command(binary, pdf_home, *sync, scenario="pdf-reuse")["reused"] == 1
+    damaged = command(binary, pdf_home, *sync, scenario="pdf-broken", fail=True)
+    assert damaged["invalid"] == 1 and damaged["captured"] == 0
+    snap = command(production, pdf_home, "backup")
+    restored = root / "pdf-restored"
+    command(production, restored, "restore", "--repo", snap["repo"], "--key", snap["key"])
+    dest = root / "pdf-export"
+    command(production, restored, "backup", "export", "--source", "gmeet", "--out", str(dest))
+    entry, = json.loads((dest / "manifest.json").read_text())
+    assert entry["kind"] == "attachment"
+    assert (dest / entry["file"]).read_bytes() == b"%PDF-1.6\nsynthetic attachment\n%%EOF\n"
     for mode, repeats in (("empty-page", 0), ("normal", 1), ("no-hash", 1), ("edit", 0)):
         result = command(binary, home, *sync, scenario=mode)
         assert result["captured"] == 1 and result["unchanged"] == repeats, result

@@ -112,7 +112,7 @@ func init() {
 	})
 	Register(Entry{
 		Name:      "gmeet",
-		FileScope: "Drive MP4 files under configured roots",
+		FileScope: "Drive MP4 files and opted-in PDF attachments under configured roots",
 		Kind:      source.KindGMeetGemini,
 		Scope:     "gmeet-gemini SQLite archive",
 		ArchivePath: func(c ConfigView) string {

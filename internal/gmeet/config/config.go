@@ -15,13 +15,14 @@ const (
 )
 
 type Config struct {
-	Version         int      `toml:"version" json:"version"`
-	DBPath          string   `toml:"db_path" json:"db_path"`
-	CacheDir        string   `toml:"cache_dir" json:"cache_dir"`
-	LogDir          string   `toml:"log_dir" json:"log_dir"`
-	MeetFolderRoots []string `toml:"meet_folder_roots" json:"meet_folder_roots"`
-	OAuthClientPath string   `toml:"oauth_client_path,omitempty" json:"oauth_client_path,omitempty"`
-	TokenPath       string   `toml:"token_path,omitempty" json:"token_path,omitempty"`
+	Version               int      `toml:"version" json:"version"`
+	DBPath                string   `toml:"db_path" json:"db_path"`
+	CacheDir              string   `toml:"cache_dir" json:"cache_dir"`
+	LogDir                string   `toml:"log_dir" json:"log_dir"`
+	IncludePDFAttachments bool     `toml:"include_pdf_attachments,omitempty" json:"include_pdf_attachments,omitempty"`
+	MeetFolderRoots       []string `toml:"meet_folder_roots" json:"meet_folder_roots"`
+	OAuthClientPath       string   `toml:"oauth_client_path,omitempty" json:"oauth_client_path,omitempty"`
+	TokenPath             string   `toml:"token_path,omitempty" json:"token_path,omitempty"`
 }
 
 func App() ckconfig.App {

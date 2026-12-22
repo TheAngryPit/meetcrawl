@@ -1,6 +1,7 @@
 package material
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -228,6 +229,17 @@ func (c *Capture) Add(f File, r io.Reader) error {
 	if n <= 0 || n > MaxSize || f.Size >= 0 && n != f.Size || f.SHA256 != "" && f.SHA256 != sum {
 		return errors.New("file size or digest mismatch")
 	}
+	if f.ContentType == "application/pdf" {
+		valid, err := ValidPDF(tmp, n)
+		if err != nil {
+			return err
+		}
+		if !valid {
+			c.report.Failed--
+			c.report.Invalid++
+			return errors.New("invalid PDF attachment")
+		}
+	}
 	f.SHA256, f.Size = sum, n
 	repeat, err := c.store(f, tmp, buf)
 	if err != nil {
@@ -303,4 +315,22 @@ values(?,?,?,?,?,?,?,?) on conflict(source_id,asset_id,source_revision,sha256) d
 		return false, err
 	}
 	return inserted == 0, tx.Commit()
+}
+
+func ValidPDF(file io.ReaderAt, size int64) (bool, error) {
+	if size < 14 {
+		return false, nil
+	}
+	var head [8]byte
+	if _, err := file.ReadAt(head[:], 0); err != nil {
+		return false, err
+	}
+	if string(head[:5]) != "%PDF-" || head[5] < '1' || head[5] > '2' || head[6] != '.' || head[7] < '0' || head[7] > '9' {
+		return false, nil
+	}
+	tail := make([]byte, min(size, 1024))
+	if _, err := file.ReadAt(tail, size-int64(len(tail))); err != nil {
+		return false, err
+	}
+	return bytes.HasSuffix(bytes.TrimSpace(tail), []byte("%%EOF")), nil
 }

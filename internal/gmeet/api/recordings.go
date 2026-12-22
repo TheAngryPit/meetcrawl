@@ -15,11 +15,11 @@ import (
 	"google.golang.org/api/googleapi"
 )
 
-func (c *LiveClient) CaptureRecordings(ctx context.Context, roots []string, sink *material.Capture) error {
-	var recordings []*drive.File
+func (c *LiveClient) CaptureFiles(ctx context.Context, roots []string, includePDF bool, sink *material.Capture) error {
+	var files []*drive.File
 	err := c.walk(ctx, roots, "size,sha256Checksum,capabilities(canDownload)", func(f *drive.File, _ string) {
-		if f.MimeType == "video/mp4" {
-			recordings = append(recordings, f)
+		if f.MimeType == "video/mp4" || (includePDF && f.MimeType == "application/pdf") {
+			files = append(files, f)
 		} else {
 			sink.Skip(material.Unsupported)
 		}
@@ -27,18 +27,18 @@ func (c *LiveClient) CaptureRecordings(ctx context.Context, roots []string, sink
 	if err != nil {
 		sink.ListingFailed()
 	}
-	for _, f := range recordings {
+	for _, f := range files {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if captureErr := c.captureRecording(ctx, f, sink); captureErr != nil && err == nil {
+		if captureErr := c.captureFile(ctx, f, sink); captureErr != nil && err == nil {
 			err = captureErr
 		}
 	}
 	return err
 }
 
-func (c *LiveClient) captureRecording(ctx context.Context, f *drive.File, sink *material.Capture) error {
+func (c *LiveClient) captureFile(ctx context.Context, f *drive.File, sink *material.Capture) error {
 	if f.Capabilities == nil || !f.Capabilities.CanDownload {
 		sink.Skip(material.DownloadDenied)
 		return nil
@@ -51,8 +51,12 @@ func (c *LiveClient) captureRecording(ctx context.Context, f *drive.File, sink *
 	if name == "." || name == ".." || strings.ContainsAny(name, "/\\\r\n\x00") {
 		name = ""
 	}
-	file := material.File{SourceID: f.Id, AssetID: "recording", Revision: fmt.Sprint(f.Version), Name: name,
-		Kind: "recording", ContentType: f.MimeType, Size: f.Size, SHA256: strings.ToLower(f.Sha256Checksum)}
+	kind := "recording"
+	if f.MimeType == "application/pdf" {
+		kind = "attachment"
+	}
+	file := material.File{SourceID: f.Id, AssetID: kind, Revision: fmt.Sprint(f.Version), Name: name,
+		Kind: kind, ContentType: f.MimeType, Size: f.Size, SHA256: strings.ToLower(f.Sha256Checksum)}
 	if reused, err := sink.Reuse(file); err != nil || reused {
 		return err
 	}
@@ -77,13 +81,13 @@ func (c *LiveClient) captureRecording(ctx context.Context, f *drive.File, sink *
 		return nil
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK || res.ContentLength >= 0 && res.ContentLength != f.Size {
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Range") != "" || res.ContentLength >= 0 && res.ContentLength != f.Size {
 		sink.Skip(material.Invalid)
 		return nil
 	}
 	body := bufio.NewReader(res.Body)
 	header, err := body.Peek(12)
-	if err != nil || string(header[4:8]) != "ftyp" {
+	if err != nil || (kind == "recording" && string(header[4:8]) != "ftyp") {
 		sink.Skip(material.Invalid)
 		return nil
 	}

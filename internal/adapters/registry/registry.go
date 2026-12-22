@@ -54,6 +54,7 @@ type factory func(Deps, SyncOptions) source.Adapter
 
 // Entry describes one registered source adapter.
 type Entry struct {
+	FileScope        string
 	SupportsBackfill bool
 	Name             Name
 	Kind             source.Kind
@@ -110,9 +111,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "gmeet",
-		Kind:  source.KindGMeetGemini,
-		Scope: "gmeet-gemini SQLite archive",
+		Name:      "gmeet",
+		FileScope: "Drive MP4 files under configured roots",
+		Kind:      source.KindGMeetGemini,
+		Scope:     "gmeet-gemini SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.GMeetArchiveDB()
 		},
@@ -132,9 +134,10 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:  "export-file",
-		Kind:  source.KindExportFile,
-		Scope: "export-file SQLite archive",
+		Name:      "export-file",
+		FileScope: "supported local recordings and attachments",
+		Kind:      source.KindExportFile,
+		Scope:     "export-file SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.ExportFileArchiveDB()
 		},
@@ -156,6 +159,7 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "grain",
+		FileScope:        "Grain MP4 recordings",
 		SupportsBackfill: true,
 		Kind:             source.KindGrain,
 		Scope:            "grain SQLite archive",
@@ -204,6 +208,7 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "fireflies",
+		FileScope:        "Fireflies audio and video",
 		SupportsBackfill: true,
 		Kind:             source.KindFireflies,
 		Scope:            "fireflies SQLite archive",
@@ -276,6 +281,7 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "circleback",
+		FileScope:        "Circleback MP4 recordings",
 		SupportsBackfill: true,
 		Kind:             source.KindCircleback,
 		Scope:            "circleback SQLite archive",
@@ -300,6 +306,7 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "tldv",
+		FileScope:        "tl;dv MP4 recordings",
 		SupportsBackfill: true,
 		Kind:             source.KindTldv,
 		Scope:            "tldv SQLite archive",

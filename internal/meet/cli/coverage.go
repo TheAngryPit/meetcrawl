@@ -56,6 +56,10 @@ func runCoverage(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 		return err
 	}
 	for _, p := range report.Providers {
+		scan := p.FileScan
+		if scan.Reason != "" {
+			fmt.Fprintf(w, "%s: files %s (%s)\n", p.Source, scan.State, scan.Reason)
+		}
 		if p.Local == nil {
 			if p.Index != nil && p.Index.Links > 0 {
 				fmt.Fprintf(w, "%s: %d indexed links without a readable archive\n", p.Source, p.Index.Links)

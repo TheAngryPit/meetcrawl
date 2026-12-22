@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"path/filepath"
 
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/material"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	ck "github.com/openclaw/crawlkit/backup"
@@ -46,6 +47,9 @@ func checkContents(ctx context.Context, db *sql.DB, name string) error {
 				return err
 			}
 		}
+	}
+	if err := history.VerifyInventory(ctx, db); err != nil {
+		return err
 	}
 	var pending bool
 	if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name='pending_transcripts')").Scan(&pending); err != nil {

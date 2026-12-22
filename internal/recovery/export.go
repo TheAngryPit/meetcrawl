@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/material"
 	ck "github.com/openclaw/crawlkit/backup"
 )
@@ -118,6 +119,9 @@ func Export(ctx context.Context, archive, out string) (count int, resultErr erro
 	state := inspectCoverageDatabase(archive, func(db *sql.DB) (string, error) {
 		tables, err := coverageTables(ctx, db)
 		if err != nil || !tables["artifacts"] {
+			return coverageUnreadable, err
+		}
+		if err := history.VerifyInventory(ctx, db); err != nil {
 			return coverageUnreadable, err
 		}
 		if tables["originals"] {

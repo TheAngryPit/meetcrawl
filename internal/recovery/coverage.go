@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/registry"
+	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/material"
 	"github.com/TheAngryPit/meetcrawl/internal/meetcrawl/config"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
@@ -73,6 +74,7 @@ type SyncReconciliation struct {
 }
 
 type LocalCoverage struct {
+	Inventory          *history.Inventory    `json:"inventory"`
 	PendingTranscripts int                   `json:"pending_transcripts"`
 	Reconciliation     *SyncReconciliation   `json:"reconciliation,omitempty"`
 	Files              *material.Coverage    `json:"files"`
@@ -260,6 +262,10 @@ func readCoverageArchive(ctx context.Context, db *sql.DB, kind source.Kind) (str
 		records[recordID(kind, id)] = true
 	}
 	counts := &LocalCoverage{Records: len(records), Artifacts: len(artifacts)}
+	counts.Inventory, err = history.InspectInventory(ctx, db)
+	if err != nil {
+		return coverageUnreadable, nil, nil, err
+	}
 	state := coverageReady
 	if tables["artifact_revisions"] {
 		var count int

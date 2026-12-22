@@ -15,7 +15,11 @@ func RecordCapture(ctx context.Context, tx *sql.Tx, counts source.CaptureCounts,
 	if !counts.Valid() || counts.Captured > len(ids) {
 		return errors.New("inconsistent source capture counts")
 	}
-	detail, err := json.Marshal(counts)
+	n, err := recordInventory(ctx, tx)
+	if err != nil {
+		return err
+	}
+	detail, err := json.Marshal(captureDetail{CaptureCounts: counts, InventoryRows: n})
 	if err != nil {
 		return err
 	}

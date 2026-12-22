@@ -231,6 +231,13 @@ def check_file_capture(root):
     assert local["records"] == 0 and local["files"]["objects"] == 2
     assert local["files"]["verified_bytes"] == sum((src / n).stat().st_size for n in before)
     assert "private-name" not in json.dumps(local)
+    db, = restored.rglob("exportcrawl.db")
+    with sqlite3.connect(db) as conn:
+        for table in ("file_chunks", "file_captures", "file_objects"):
+            conn.execute(f"delete from {table}")
+    conn.close()
+    run(restored, "backup", fail=True)
+    assert coverage(restored)["export-file"]["archive_state"] == "unreadable"
     stamp = doc.stat().st_mtime_ns
     doc.write_bytes(b"%PDF-1.6\nupdated attachment\n%%EOF\n")
     os.utime(doc, ns=(stamp, stamp))
@@ -239,6 +246,7 @@ def check_file_capture(root):
     run(live, *cmd, fail=True)
     stats = coverage(live)["export-file"]["local"]["files"]
     assert stats["last_sync"]["invalid"] == 1 and stats["last_sync"]["state"] == "failed", stats
+    assert stats["observed_captures"] == 2 and stats["retained_captures"] == 1, stats
     assert stats["objects"] == 3 and stats["captures"] == 3, stats
     transcript = root / "single-transcript"
     transcript.mkdir()

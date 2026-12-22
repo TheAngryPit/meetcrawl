@@ -82,6 +82,11 @@ func runCoverage(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 			fmt.Fprintf(w, "%s: %d file captures, %d distinct objects, %d verified bytes, %d invalid objects\n", p.Source, f.Captures, f.Objects, f.VerifiedBytes, f.Invalid)
 			if f.LastSync != nil {
 				printFileReport(w, *f.LastSync)
+				if f.LastSync.Tracked {
+					fmt.Fprintf(w, "%s: %d distinct file captures in the latest attempt, %d retained from earlier attempts\n", p.Source, f.Observed, f.Retained)
+				} else {
+					fmt.Fprintf(w, "%s: file membership unknown for older scan\n", p.Source)
+				}
 			}
 		}
 		if i := p.Index; i != nil && i.Stale != nil && (*i.Stale+*i.Unindexed+*i.Orphaned) > 0 {

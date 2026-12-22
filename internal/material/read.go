@@ -13,6 +13,8 @@ import (
 var errCorrupt = errors.New("invalid file archive")
 
 type Coverage struct {
+	Observed      int     `json:"observed_captures"`
+	Retained      int     `json:"retained_captures"`
 	Captures      int     `json:"captures"`
 	Objects       int     `json:"objects"`
 	VerifiedBytes int64   `json:"verified_bytes"`
@@ -73,6 +75,9 @@ or exists(select 1 from file_objects o where not exists(select 1 from file_captu
 	}
 	files, err := manifests(ctx, db)
 	if err != nil {
+		return nil, err
+	}
+	if err := reconcileFiles(ctx, db, files, r); err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}

@@ -35,10 +35,10 @@ func (c *LiveClient) list(ctx context.Context, q, fields string, visit func(*dri
 		}
 		page, err := call.Do()
 		if err != nil {
-			return errors.New("Drive listing failed")
+			return errors.New("drive: listing failed")
 		}
 		if page.IncompleteSearch {
-			return errors.New("Drive returned an incomplete search")
+			return errors.New("drive: returned an incomplete search")
 		}
 		for _, f := range page.Files {
 			if f == nil || f.Id == "" || strings.ContainsAny(f.Id, "/\\'?#") || f.Id == "." || f.Id == ".." {
@@ -79,7 +79,7 @@ func (c *LiveClient) findFolderByPath(ctx context.Context, path string) (string,
 			return "", err
 		}
 		if id == "" {
-			return "", errors.New("Drive folder not found")
+			return "", errors.New("drive: folder not found")
 		}
 		parent = id
 	}
@@ -142,7 +142,7 @@ func (c *LiveClient) walk(ctx context.Context, roots []string, extra string, vis
 			}
 			if v, ok := versions[f.Id]; ok {
 				if v != f.Version {
-					return errors.New("Drive file changed during listing")
+					return errors.New("drive: file changed during listing")
 				}
 				return nil
 			}

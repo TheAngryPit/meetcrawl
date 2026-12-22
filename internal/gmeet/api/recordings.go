@@ -81,7 +81,7 @@ func (c *LiveClient) captureRecording(ctx context.Context, f *drive.File, sink *
 		reader = &versionReader{Reader: body, check: func() error {
 			latest, err := c.drive.Files.Get(f.Id).Fields("version").Context(ctx).Do()
 			if err != nil || latest.Version != f.Version {
-				return errors.New("Drive revision changed during download")
+				return errors.New("drive: revision changed during download")
 			}
 			return nil
 		}}

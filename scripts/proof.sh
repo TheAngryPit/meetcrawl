@@ -507,6 +507,9 @@ main() {
   python3 scripts/check_recovery.py "${BINDIR}/meetcrawl"
   python3 scripts/check_drive_files.py "${BINDIR}/meetcrawl"
   python3 -B scripts/check_grain_files.py "${BINDIR}/meetcrawl"
+  python3 -B scripts/check_fireflies_files.py "${BINDIR}/meetcrawl"
+  python3 -B scripts/check_tldv_files.py "${BINDIR}/meetcrawl"
+  python3 -B scripts/check_circleback_files.py "${BINDIR}/meetcrawl"
   run_index_checks
   record_fixture_hashes "${fixture_sha256_file}.after"
   assert_fixture_hashes_unchanged "${fixture_sha256_file}.before" "${fixture_sha256_file}.after"

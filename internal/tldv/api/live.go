@@ -29,7 +29,7 @@ func NewLive(ctx context.Context, token string) (*LiveClient, error) {
 	}
 	_ = ctx
 	return &LiveClient{
-		http:    &http.Client{Timeout: 60 * time.Second},
+		http:    &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		token:   token,
 		baseURL: BaseURL,
 	}, nil

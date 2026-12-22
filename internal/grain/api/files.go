@@ -102,7 +102,7 @@ func (c *LiveClient) captureRecording(ctx context.Context, id string, sink *mate
 	case 301, 302, 303, 307, 308:
 		location := resp.Header.Get("Location")
 		resp.Body.Close()
-		resp, err = material.OpenMedia(ctx, location)
+		resp, err = material.OpenMedia(ctx, location, "grain")
 		if err != nil {
 			sink.Skip(material.Failed)
 			return nil

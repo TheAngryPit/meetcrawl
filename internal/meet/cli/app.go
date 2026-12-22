@@ -28,6 +28,7 @@ Usage:
 Commands:
   init       Create config, reads.db schema, and data directories
   backup     [list|verify] [--repo DIR] [--key FILE] [--snapshot ID]
+             --if-due DURATION [--max-snapshots N] checks a seeded repository
              export --source NAME --out NEW_DIR writes private plaintext copies
   restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database

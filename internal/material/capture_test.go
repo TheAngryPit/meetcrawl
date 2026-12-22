@@ -155,3 +155,36 @@ func TestRejectDamagedObjects(t *testing.T) {
 		})
 	}
 }
+
+func TestReuseRequiresVerifiedLocalContent(t *testing.T) {
+	ctx, db := t.Context(), archive(t)
+	body := []byte("synthetic original")
+	sum := sha256.Sum256(body)
+	f := video()
+	f.Size = int64(len(body))
+	f.SHA256 = hex.EncodeToString(sum[:])
+	if _, err := Run(ctx, db, func(s *Capture) error { return s.Add(f, bytes.NewReader(body)) }); err != nil {
+		t.Fatal(err)
+	}
+	retry := func(s *Capture) error {
+		different := f
+		different.Revision = "2"
+		if ok, err := s.Reuse(different); ok || err != nil {
+			t.Fatalf("new revision reused: %v %v", ok, err)
+		}
+		ok, err := s.Reuse(f)
+		if !ok && err == nil {
+			t.Fatal("checkpoint disappeared")
+		}
+		return err
+	}
+	if r, err := Run(ctx, db, retry); err != nil || r.Reused != 1 {
+		t.Fatal(r, err)
+	}
+	if _, err := db.Exec("update file_chunks set data=zeroblob(length(data))"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Run(ctx, db, retry); !errors.Is(err, errCorrupt) || r.Reused != 0 || r.Failed != 1 {
+		t.Fatal(r, err)
+	}
+}

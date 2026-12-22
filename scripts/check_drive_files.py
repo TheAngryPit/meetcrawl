@@ -44,6 +44,8 @@ def check(root, production):
         assert result["unavailable"] == 2 and result["state"] == "partial", result
         assert result["missing"] == result["download_denied"] == result["unsupported"] == 1
         assert result["listed"] == 4
+    result = command(binary, home, *sync, scenario="resume")
+    assert result["reused"] == result["captured"] == result["unchanged"] == 1, result
     result = command(binary, home, *sync, scenario="quota", fail=True)
     assert result["failed"] == result["captured"] == result["download_denied"] == 1, result
     result = command(binary, home, *sync, scenario="forbidden")

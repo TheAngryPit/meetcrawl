@@ -9,6 +9,9 @@ def check(root, production):
     for mode, unchanged in (("normal", 0), ("normal", 1), ("edit", 0)):
         result = command(binary, home, "sync", "--source", "tldv", "--files", scenario=mode)
         assert result["captured"] == 1 and result["unchanged"] == unchanged, result
+    history = command(binary, root / "history", "sync", "--source", "tldv", "--files",
+                      scenario="history")
+    assert history["listed"] == 10001 and history["captured"] == 1 and history["missing"] == 10000
     for mode in ("failure", "unsafe", "missing", "duplicate"):
         result = command(binary, home, "sync", "--source", "tldv", "--files", scenario=mode, fail=True)
         assert result.get("failed", 0) or result.get("listing_failed"), result

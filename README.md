@@ -59,6 +59,7 @@ Run `meetcrawl status --coverage` with writers paused. It reads local archives w
 
 - **Records** counts distinct retained source items. One OpenWhispr note or Gemini document can yield several searchable artifacts. **Indexed** counts current artifacts with matching revision, content and provenance in the index.
 - **Originals** counts stored payloads across revisions. An asterisk flags a failed checksum or a current artifact with no matching payload or several candidates for the same source ID and revision. Multiple candidates can be valid timing edits.
+- **Reconciliation** compares the identities captured by the last successful transcript sync with the current archive. Observed records were captured in that run. Retained records were preserved from earlier runs. Older archives report unknown until another successful sync records those identities. This check covers local membership only. Use the separate originals and file reports to check recoverable bytes.
 - **Last sync** shows captured records divided by listed records within the adapter’s configured scope. Skips are reported separately. Prior records survive partial listings. A successful listing cannot establish how many items the provider withheld. Failed attempts leave the last successful counts unchanged.
 
 A dash or JSON `null` means the evidence is unavailable. Older archives lack some counters. A busy database has a pending journal or changed during inspection. Retry after writers close. Rebuild stale links with `meetcrawl index` after checking the configured paths.
@@ -74,13 +75,13 @@ meetcrawl sync --source gmeet --files
 meetcrawl status --coverage
 ```
 
-The command uses your existing Google authorization. It reports denied and missing files separately. If a folder listing fails, the command exits with an error and keeps the recordings it could verify elsewhere. Check the report before treating the archive as complete. To export the recordings, use `--source gmeet` in the export command below.
+The command uses your existing Google authorization. Rerunning after an interruption checks completed recordings against Drive metadata and verifies the local bytes before reusing them. Without a Drive SHA-256 digest the command downloads the recording again. It reports denied and missing files separately. If a folder listing fails, the command exits with an error and keeps the recordings it could verify elsewhere. Check the report before treating the archive as complete. To export the recordings, use `--source gmeet` in the export command below.
 
 For Grain, run `meetcrawl sync --source grain --files` to capture MP4s visible to the configured account, including recordings without transcripts. A download can redirect once to an approved HTTPS media host without forwarding the Grain token. Other destinations fail the run. Use `--source grain` when exporting.
 
 For Fireflies, run `meetcrawl sync --source fireflies --files` to capture accessible audio and video. Each meeting has two possible files. An unavailable video counts separately even when audio is saved. The command requests fresh media links on each run and keeps the bytes in the archive. Export with `--source fireflies`.
 
-Use `meetcrawl sync --source circleback --files` or `meetcrawl sync --source tldv --files` for MP4 recordings. A missing recording link is reported as unavailable. If a link expires, rerun the command to request a new one. Downloads from unapproved hosts fail. The archive retains verified bytes independently of provider links.
+Use `meetcrawl sync --source circleback --files` or `meetcrawl sync --source tldv --files` for MP4 recordings. When tl;dv reports at least 10,000 meetings, the adapter requests smaller date ranges and checks their combined identities against the reported count. An unresolvable range or a mismatched count fails the run. A missing recording link is reported as unavailable. If a link expires, rerun the command to request a new one. Downloads from unapproved hosts fail. The archive retains verified bytes independently of provider links.
 
 Put only the files you intend to archive in a dedicated local folder. Run this separately from transcript sync. It works even when no transcript exists.
 

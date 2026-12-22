@@ -47,6 +47,15 @@ func (c *LiveClient) captureRecording(ctx context.Context, f *drive.File, sink *
 		sink.Skip(material.Invalid)
 		return nil
 	}
+	name := f.Name
+	if name == "." || name == ".." || strings.ContainsAny(name, "/\\\r\n\x00") {
+		name = ""
+	}
+	file := material.File{SourceID: f.Id, AssetID: "recording", Revision: fmt.Sprint(f.Version), Name: name,
+		Kind: "recording", ContentType: f.MimeType, Size: f.Size, SHA256: strings.ToLower(f.Sha256Checksum)}
+	if reused, err := sink.Reuse(file); err != nil || reused {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
 	res, err := c.drive.Files.Get(f.Id).Context(ctx).Download()
@@ -88,12 +97,6 @@ func (c *LiveClient) captureRecording(ctx context.Context, f *drive.File, sink *
 			return nil
 		}}
 	}
-	name := f.Name
-	if name == "." || name == ".." || strings.ContainsAny(name, "/\\\r\n\x00") {
-		name = ""
-	}
-	file := material.File{SourceID: f.Id, AssetID: "recording", Revision: fmt.Sprint(f.Version), Name: name,
-		Kind: "recording", ContentType: f.MimeType, Size: f.Size, SHA256: strings.ToLower(f.Sha256Checksum)}
 	return sink.Add(file, reader)
 }
 

@@ -77,6 +77,7 @@ type Report struct {
 	State          string `json:"state"`
 	Listed         int    `json:"listed"`
 	Captured       int    `json:"captured"`
+	Reused         int    `json:"reused,omitempty"`
 	Unchanged      int    `json:"unchanged"`
 	Unsupported    int    `json:"unsupported"`
 	Unavailable    int    `json:"unavailable"`
@@ -154,6 +155,35 @@ func (c *Capture) Skip(reason Reason) {
 	default:
 		c.report.Failed++
 	}
+}
+
+func (c *Capture) Reuse(f File) (bool, error) {
+	if f.SHA256 == "" || f.Size <= 0 || !f.valid() {
+		return false, nil
+	}
+	var size int64
+	err := c.db.QueryRowContext(c.ctx, `select o.size from file_captures c join file_objects o using (sha256)
+where c.source_id=? and c.asset_id=? and c.source_revision=? and c.sha256=? and c.kind=? and c.content_type=? and c.name=?`,
+		f.SourceID, f.AssetID, f.Revision, f.SHA256, f.Kind, f.ContentType, f.Name).Scan(&size)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err == nil && size != f.Size {
+		err = errCorrupt
+	}
+	if err == nil {
+		err = verifyObject(c.ctx, c.db, f, nil)
+	}
+	if err != nil {
+		c.Skip(Failed)
+		return false, err
+	}
+	c.report.Listed++
+	c.report.Captured++
+	c.report.Unchanged++
+	c.report.Reused++
+	c.report.Bytes += f.Size
+	return true, nil
 }
 
 func (c *Capture) Add(f File, r io.Reader) error {

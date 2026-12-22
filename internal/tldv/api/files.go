@@ -2,45 +2,22 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/material"
 )
 
 func (c *LiveClient) CaptureRecordings(ctx context.Context, sink *material.Capture) error {
-	seen := map[string]bool{}
-	total := -1
-	for page := 1; ; page++ {
-		var data MeetingListResponse
-		if err := c.getJSON(ctx, apiPrefix+"/meetings?page="+strconv.Itoa(page)+"&limit=100", &data); err != nil || data.Results == nil || data.Page != page || data.Pages < 1 || data.Total < 0 || (total >= 0 && total != data.Total) {
-			sink.ListingFailed()
-			return errors.New("tldv incomplete listing")
-		}
-		total = data.Total
-		for _, m := range data.Results {
-			if strings.TrimSpace(m.ID) == "" || len(m.ID) > 200 || strings.ContainsAny(m.ID, "/\\?#\r\n\x00") || m.ID == "." || m.ID == ".." || seen[m.ID] {
-				sink.ListingFailed()
-				return errors.New("tldv invalid or repeated identity")
-			}
-			seen[m.ID] = true
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			c.captureRecording(ctx, m.ID, sink)
-		}
-		if len(seen) > total || (page >= data.Pages && len(seen) != total) || (page < data.Pages && len(data.Results) == 0) {
-			sink.ListingFailed()
-			return errors.New("tldv incomplete listing")
-		}
-		if page >= data.Pages {
-			return ctx.Err()
-		}
+	err := c.walkMeetings(ctx, func(m MeetingSummary) error {
+		c.captureRecording(ctx, m.ID, sink)
+		return nil
+	})
+	if err != nil {
+		sink.ListingFailed()
 	}
+	return err
 }
 
 func (c *LiveClient) captureRecording(ctx context.Context, id string, sink *material.Capture) {

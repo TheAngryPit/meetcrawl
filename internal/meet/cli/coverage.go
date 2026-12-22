@@ -65,6 +65,13 @@ func runCoverage(ctx context.Context, w io.Writer, flags GlobalFlags) error {
 		if o := p.Local.Originals; o != nil && (o.Invalid+o.Missing+o.Ambiguous > 0) {
 			fmt.Fprintf(w, "* %s: %d invalid originals, %d artifacts missing a matching original, %d with multiple candidates\n", p.Source, o.Invalid, o.Missing, o.Ambiguous)
 		}
+		if r := p.Local.Reconciliation; r != nil {
+			if r.State == "complete" {
+				fmt.Fprintf(w, "%s: %d observed records, %d retained records outside the last successful sync\n", p.Source, r.ObservedRecords, r.RetainedRecords)
+			} else {
+				fmt.Fprintf(w, "%s: reconciliation unknown (%s)\n", p.Source, r.Reason)
+			}
+		}
 		if r := p.Local.LastSync; r != nil && r.Listed > r.Captured {
 			fmt.Fprintf(w, "%s: %d without a transcript, %d empty, %d unsupported\n", p.Source, r.NoTranscript, r.Empty, r.Unsupported)
 		}

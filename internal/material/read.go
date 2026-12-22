@@ -13,13 +13,14 @@ import (
 var errCorrupt = errors.New("invalid file archive")
 
 type Coverage struct {
-	Observed      int     `json:"observed_captures"`
-	Retained      int     `json:"retained_captures"`
-	Captures      int     `json:"captures"`
-	Objects       int     `json:"objects"`
-	VerifiedBytes int64   `json:"verified_bytes"`
-	Invalid       int     `json:"invalid"`
-	LastSync      *Report `json:"last_sync"`
+	MetadataVerified int     `json:"metadata_verified"`
+	Observed         int     `json:"observed_captures"`
+	Retained         int     `json:"retained_captures"`
+	Captures         int     `json:"captures"`
+	Objects          int     `json:"objects"`
+	VerifiedBytes    int64   `json:"verified_bytes"`
+	Invalid          int     `json:"invalid"`
+	LastSync         *Report `json:"last_sync"`
 }
 
 // Each supplies a verified stream per capture, including earlier revisions.
@@ -37,54 +38,8 @@ func Inspect(ctx context.Context, db *sql.DB) (*Coverage, error) {
 }
 
 func scan(ctx context.Context, db *sql.DB, visit func(File, io.Reader) error) (*Coverage, error) {
-	var tables int
-	if err := db.QueryRowContext(ctx, `select count(*) from sqlite_schema where type='table' and name in
-('file_objects','file_chunks','file_captures','file_runs')`).Scan(&tables); err != nil {
-		return nil, err
-	}
-	if tables == 0 {
-		var orphan bool
-		if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name='file_receipts')").Scan(&orphan); err != nil {
-			return nil, err
-		}
-		if orphan {
-			return nil, errCorrupt
-		}
-		return nil, nil
-	}
-	if tables != 4 {
-		return nil, errCorrupt
-	}
-	r := &Coverage{}
-	var bad bool
-	if err := db.QueryRowContext(ctx, `select exists(select 1 from file_chunks c where not exists(select 1 from file_objects o where o.sha256=c.sha256))
-or exists(select 1 from file_objects o where not exists(select 1 from file_captures c where c.sha256=o.sha256))`).Scan(&bad); err != nil {
-		return nil, err
-	}
-	if bad {
-		return nil, errCorrupt
-	}
-	var detail string
-	err := db.QueryRowContext(ctx, "select detail from file_runs order by run_id desc limit 1").Scan(&detail)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	if err == nil {
-		var report Report
-		if json.Unmarshal([]byte(detail), &report) != nil || (report.State != "complete" && report.State != "partial" && report.State != "failed" && report.State != "unfinished") ||
-			report.Listed != report.Captured+report.Failed+report.Unsupported+report.Unavailable+report.Invalid ||
-			min(report.Captured, report.Failed, report.Unsupported, report.Unavailable, report.Invalid, report.Unchanged) < 0 ||
-			report.DownloadDenied < 0 || report.Missing < 0 || report.DownloadDenied > report.Unavailable-report.Missing ||
-			report.Reused < 0 || report.Reused > report.Unchanged || report.Unchanged > report.Captured || report.Bytes < 0 {
-			return nil, errCorrupt
-		}
-		r.LastSync = &report
-	}
-	files, err := manifests(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-	if err := reconcileFiles(ctx, db, files, r); err != nil {
+	r, files, err := loadManifest(ctx, db)
+	if err != nil || r == nil {
 		return nil, err
 	}
 	seen := map[string]bool{}
@@ -107,8 +62,62 @@ or exists(select 1 from file_objects o where not exists(select 1 from file_captu
 	return r, nil
 }
 
+func loadManifest(ctx context.Context, db *sql.DB) (*Coverage, []File, error) {
+	var tables int
+	if err := db.QueryRowContext(ctx, `select count(*) from sqlite_schema where type='table' and name in
+('file_objects','file_chunks','file_captures','file_runs')`).Scan(&tables); err != nil {
+		return nil, nil, err
+	}
+	if tables == 0 {
+		var orphan bool
+		if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name='file_receipts')").Scan(&orphan); err != nil {
+			return nil, nil, err
+		}
+		if orphan {
+			return nil, nil, errCorrupt
+		}
+		return nil, nil, nil
+	}
+	if tables != 4 {
+		return nil, nil, errCorrupt
+	}
+	r := &Coverage{}
+	var bad bool
+	if err := db.QueryRowContext(ctx, `select exists(select 1 from file_chunks c where not exists(select 1 from file_objects o where o.sha256=c.sha256))
+or exists(select 1 from file_objects o where not exists(select 1 from file_captures c where c.sha256=o.sha256))`).Scan(&bad); err != nil {
+		return nil, nil, err
+	}
+	if bad {
+		return nil, nil, errCorrupt
+	}
+	var detail string
+	err := db.QueryRowContext(ctx, "select detail from file_runs order by run_id desc limit 1").Scan(&detail)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, err
+	}
+	if err == nil {
+		var report Report
+		if json.Unmarshal([]byte(detail), &report) != nil || (report.State != "complete" && report.State != "partial" && report.State != "failed" && report.State != "unfinished") ||
+			report.Listed != report.Captured+report.Failed+report.Unsupported+report.Unavailable+report.Invalid ||
+			min(report.Captured, report.Failed, report.Unsupported, report.Unavailable, report.Invalid, report.Unchanged) < 0 ||
+			report.DownloadDenied < 0 || report.Missing < 0 || report.DownloadDenied > report.Unavailable-report.Missing ||
+			report.Reused < 0 || report.Reused > report.Unchanged || report.Unchanged > report.Captured || report.Bytes < 0 {
+			return nil, nil, errCorrupt
+		}
+		r.LastSync = &report
+	}
+	files, err := manifests(ctx, db)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := reconcileFiles(ctx, db, files, r); err != nil {
+		return nil, nil, err
+	}
+	return r, files, nil
+}
+
 func manifests(ctx context.Context, db *sql.DB) ([]File, error) {
-	rows, err := db.QueryContext(ctx, `select c.source_id,c.asset_id,c.source_revision,c.sha256,c.kind,c.content_type,c.name,coalesce(o.size,0)
+	rows, err := db.QueryContext(ctx, `select c.source_id,c.asset_id,c.source_revision,c.sha256,c.kind,c.content_type,c.name,c.captured_at,coalesce(o.size,0)
 from file_captures c left join file_objects o using (sha256)
 order by c.source_id,c.asset_id,c.source_revision,c.sha256`)
 	if err != nil {
@@ -118,7 +127,7 @@ order by c.source_id,c.asset_id,c.source_revision,c.sha256`)
 	var list []File
 	for rows.Next() {
 		var f File
-		if err := rows.Scan(&f.SourceID, &f.AssetID, &f.Revision, &f.SHA256, &f.Kind, &f.ContentType, &f.Name, &f.Size); err != nil {
+		if err := rows.Scan(&f.SourceID, &f.AssetID, &f.Revision, &f.SHA256, &f.Kind, &f.ContentType, &f.Name, &f.capturedAt, &f.Size); err != nil {
 			return nil, err
 		}
 		if !f.valid() || f.Size <= 0 || len(f.SHA256) != 64 {

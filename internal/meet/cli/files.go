@@ -60,6 +60,9 @@ func runFiles(ctx context.Context, w io.Writer, g GlobalFlags, deps registry.Dep
 }
 
 func printFileReport(w io.Writer, r material.Report) {
+	if r.Reused > 0 {
+		fmt.Fprintf(w, "Verified %d archived files without downloading them again.\n", r.Reused)
+	}
 	if r.ListingFailed {
 		fmt.Fprintln(w, "File listing incomplete. Total available files unknown.")
 	}

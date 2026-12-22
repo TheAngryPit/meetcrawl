@@ -29,7 +29,16 @@ type ProviderCoverage struct {
 	Index        *IndexCoverage `json:"index"`
 }
 
+type SyncReconciliation struct {
+	State             string `json:"state"`
+	ObservedArtifacts int    `json:"observed_artifacts"`
+	ObservedRecords   int    `json:"observed_records"`
+	RetainedRecords   int    `json:"retained_records"`
+	Reason            string `json:"reason,omitempty"`
+}
+
 type LocalCoverage struct {
+	Reconciliation    *SyncReconciliation   `json:"reconciliation,omitempty"`
 	Files             *material.Coverage    `json:"files"`
 	Records           int                   `json:"records"`
 	Artifacts         int                   `json:"artifacts"`
@@ -211,11 +220,7 @@ func readCoverageArchive(ctx context.Context, db *sql.DB, kind source.Kind) (str
 	}
 	records := make(map[string]bool)
 	for id := range artifacts {
-		record := originalCoverageID(kind, id)
-		if kind == source.KindOpenWhispr {
-			record, _, _ = strings.Cut(id, ":")
-		}
-		records[record] = true
+		records[recordID(kind, id)] = true
 	}
 	counts := &LocalCoverage{Records: len(records), Artifacts: len(artifacts)}
 	state := coverageReady
@@ -237,12 +242,19 @@ func readCoverageArchive(ctx context.Context, db *sql.DB, kind source.Kind) (str
 		state = coverageLegacy
 	}
 	if tables["sync_runs"] {
-		var count int
+		var count, runID int
 		var detail string
-		err := db.QueryRowContext(ctx, "select artifact_count, coalesce(detail, '') from sync_runs where code=? order by id desc limit 1", source.OutcomeOK).Scan(&count, &detail)
+		err := db.QueryRowContext(ctx, "select id,artifact_count,coalesce(detail,'') from sync_runs where code=? order by id desc limit 1", source.OutcomeOK).Scan(&runID, &count, &detail)
 		if err == nil {
 			counts.LastSyncArtifacts = &count
 			counts.LastSync = source.ParseCaptureCounts(detail)
+			counts.Reconciliation = &SyncReconciliation{State: "unknown", Reason: "last successful sync predates capture identity tracking"}
+			if tables["last_capture_ids"] {
+				counts.Reconciliation, err = reconcileCapture(ctx, db, kind, runID, count, counts.LastSync, len(records))
+				if err != nil {
+					return coverageUnreadable, nil, nil, err
+				}
+			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return coverageUnreadable, nil, nil, err
 		}
@@ -272,6 +284,49 @@ func coverageArtifacts(ctx context.Context, db *sql.DB) (map[string]artifactFing
 		artifacts[id] = fingerprint
 	}
 	return artifacts, rows.Err()
+}
+
+func recordID(kind source.Kind, id string) string {
+	if kind == source.KindOpenWhispr {
+		base, _, _ := strings.Cut(id, ":")
+		return base
+	}
+	return originalCoverageID(kind, id)
+}
+
+func reconcileCapture(ctx context.Context, db *sql.DB, kind source.Kind, runID, count int, counts *source.CaptureCounts, total int) (*SyncReconciliation, error) {
+	unknown := &SyncReconciliation{State: "unknown", Reason: "captured identities do not match the recorded sync or archive"}
+	if counts == nil {
+		return unknown, nil
+	}
+	rows, err := db.QueryContext(ctx, `select c.run_id,c.source_id,a.source_id is not null
+from last_capture_ids c left join artifacts a using(source_id)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	observed := map[string]bool{}
+	n := 0
+	for rows.Next() {
+		var run int
+		var id string
+		var present bool
+		if err := rows.Scan(&run, &id, &present); err != nil {
+			return nil, err
+		}
+		if run != runID || !present {
+			return unknown, nil
+		}
+		observed[recordID(kind, id)] = true
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if n != count || len(observed) != counts.Captured {
+		return unknown, nil
+	}
+	return &SyncReconciliation{State: "complete", ObservedArtifacts: n, ObservedRecords: len(observed), RetainedRecords: total - len(observed)}, nil
 }
 
 func originalCoverageID(kind source.Kind, id string) string {

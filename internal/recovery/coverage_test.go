@@ -92,8 +92,9 @@ insert into content_sources values
 	g := provider(t, report, "gmeet")
 	wantLocal := &recovery.LocalCoverage{
 		Records: 2, Artifacts: 3, Revisions: &one, LastSyncArtifacts: &two,
-		Originals: &recovery.OriginalCoverage{Rows: 3, Invalid: 1, Missing: 1, Ambiguous: 2, VerifiedBytes: 11},
-		LastSync:  &source.CaptureCounts{Listed: 3, Captured: 2, NoTranscript: 1},
+		Reconciliation: &recovery.SyncReconciliation{State: "unknown", Reason: "last successful sync predates capture identity tracking"},
+		Originals:      &recovery.OriginalCoverage{Rows: 3, Invalid: 1, Missing: 1, Ambiguous: 2, VerifiedBytes: 11},
+		LastSync:       &source.CaptureCounts{Listed: 3, Captured: 2, NoTranscript: 1},
 	}
 	wantIndex := &recovery.IndexCoverage{Meetings: 2, Links: 3, Matched: &one, Stale: &one, Unindexed: &one, Orphaned: &one}
 	if g.ArchiveState != "ready" || !reflect.DeepEqual(g.Local, wantLocal) || !reflect.DeepEqual(g.Index, wantIndex) {

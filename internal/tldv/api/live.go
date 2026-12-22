@@ -78,29 +78,105 @@ func (c *LiveClient) TranscriptItems(ctx context.Context, meetingID string) ([]T
 
 func (c *LiveClient) listMeetings(ctx context.Context) ([]MeetingSummary, error) {
 	var all []MeetingSummary
-	page := 1
-	const limit = 100
-	for {
-		q := url.Values{}
-		q.Set("page", strconv.Itoa(page))
-		q.Set("limit", strconv.Itoa(limit))
-		path := apiPrefix + "/meetings?" + q.Encode()
-		var resp MeetingListResponse
-		if err := c.getJSON(ctx, path, &resp); err != nil {
-			return nil, err
+	err := c.walkMeetings(ctx, func(m MeetingSummary) error {
+		if err := ValidateMeetingSummary(m); err != nil {
+			return err
 		}
-		for _, meeting := range resp.Results {
-			if err := ValidateMeetingSummary(meeting); err != nil {
-				return nil, err
-			}
-			all = append(all, meeting)
-		}
-		if resp.Pages == 0 || page >= resp.Pages {
-			break
-		}
-		page++
+		all = append(all, m)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return all, nil
+}
+
+func (c *LiveClient) walkMeetings(ctx context.Context, visit func(MeetingSummary) error) error {
+	seen := map[string]MeetingSummary{}
+	var walk func(time.Time, time.Time, bool, int) (map[string]bool, error)
+	walk = func(from, to time.Time, bounded bool, depth int) (map[string]bool, error) {
+		if depth > 40 || ctx.Err() != nil {
+			return nil, errors.New("tldv date refinement failed")
+		}
+		var first MeetingListResponse
+		q := url.Values{"page": {"1"}, "limit": {"100"}}
+		if bounded {
+			q.Set("from", from.Format(time.RFC3339))
+			q.Set("to", to.Format(time.RFC3339))
+		}
+		if err := c.getJSON(ctx, apiPrefix+"/meetings?"+q.Encode(), &first); err != nil {
+			return nil, err
+		}
+		if first.Results == nil || first.Page != 1 || first.Pages < 0 || first.Pages == 0 && (first.Total != 0 || len(first.Results) != 0) || first.Total < 0 || len(first.Results) > 100 {
+			return nil, errors.New("tldv incomplete listing")
+		}
+		if first.Total >= 10000 {
+			if !bounded {
+				from = time.Unix(0, 0).UTC()
+				to = time.Now().UTC().Truncate(time.Second).Add(24 * time.Hour)
+			}
+			mid := from.Add(to.Sub(from) / 2).Truncate(time.Second)
+			if !mid.After(from) || !mid.Before(to) {
+				return nil, errors.New("tldv date refinement cannot progress")
+			}
+			left, err := walk(from, mid, true, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			right, err := walk(mid, to, true, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			for id := range right {
+				left[id] = true
+			}
+			if len(left) != first.Total {
+				return nil, errors.New("tldv date ranges do not reconcile")
+			}
+			for _, m := range first.Results {
+				if !left[m.ID] || seen[m.ID] != m {
+					return nil, errors.New("tldv date refinement lost a listed meeting")
+				}
+			}
+			return left, nil
+		}
+		local := map[string]bool{}
+		for page := 1; page <= first.Pages; page++ {
+			resp := first
+			if page > 1 {
+				resp = MeetingListResponse{}
+				q.Set("page", strconv.Itoa(page))
+				if err := c.getJSON(ctx, apiPrefix+"/meetings?"+q.Encode(), &resp); err != nil {
+					return nil, errors.New("tldv listing failed")
+				}
+			}
+			if resp.Results == nil || resp.Page != page || resp.Pages != first.Pages || resp.Total != first.Total || len(resp.Results) > 100 || (page < first.Pages && len(resp.Results) == 0) || len(local)+len(resp.Results) > first.Total {
+				return nil, errors.New("tldv incomplete listing")
+			}
+			for _, m := range resp.Results {
+				if strings.TrimSpace(m.ID) == "" || len(m.ID) > 200 || strings.ContainsAny(m.ID, "/\\?#\r\n\x00") || m.ID == "." || m.ID == ".." || local[m.ID] {
+					return nil, errors.New("tldv invalid or repeated identity")
+				}
+				local[m.ID] = true
+				if previous, ok := seen[m.ID]; ok {
+					if previous != m {
+						return nil, errors.New("tldv conflicting boundary identity")
+					}
+					continue
+				}
+				seen[m.ID] = m
+				if err := visit(m); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if len(local) != first.Total {
+			return nil, errors.New("tldv incomplete listing")
+		}
+		return local, nil
+	}
+	_, err := walk(time.Time{}, time.Time{}, false, 0)
+	return err
 }
 
 func (c *LiveClient) getJSON(ctx context.Context, path string, out any) error {

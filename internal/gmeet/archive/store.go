@@ -107,7 +107,11 @@ func (s *Store) ReplaceArtifactsAndOriginals(ctx context.Context, artifacts []St
 		if err := history.InsertOriginals(ctx, tx, originals, updated); err != nil {
 			return err
 		}
-		return history.RecordCapture(ctx, tx, counts, len(artifacts), finishedAt)
+		ids := make([]string, 0, len(artifacts))
+		for _, a := range artifacts {
+			ids = append(ids, a.Artifact.SourceID)
+		}
+		return history.RecordCapture(ctx, tx, counts, ids, finishedAt)
 	})
 }
 

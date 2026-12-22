@@ -2,10 +2,12 @@ package material
 
 import (
 	"bytes"
+	"encoding/json"
 	"github.com/zalando/go-keyring"
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -35,12 +37,38 @@ func (offlineTldv) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		if req.URL.Path == "/v1alpha1/meetings" {
 			data = []byte(`{"page":1,"pages":1,"total":1,"pageSize":100,"results":[{"id":"clip"}]}`)
+			if mode == "history" {
+				q := req.URL.Query()
+				page, _ := strconv.Atoi(q.Get("page"))
+				start, total := 0, 10001
+				if q.Get("from") != "" {
+					if strings.HasPrefix(q.Get("from"), "1970-") {
+						total = 5000
+					} else {
+						start, total = 5000, 5001
+					}
+				} else if page > 1 {
+					code = 400
+					break
+				}
+				var rows []map[string]string
+				for i := (page - 1) * 100; i < min(page*100, total); i++ {
+					id := "missing-" + strconv.Itoa(start+i)
+					if start+i == 0 {
+						id = "clip"
+					}
+					rows = append(rows, map[string]string{"id": id})
+				}
+				data, _ = json.Marshal(map[string]any{"results": rows, "page": page, "pages": (total + 99) / 100, "total": total, "pageSize": 100})
+			}
 			if mode == "missing" {
 				data = []byte(`{"page":1,"pages":1,"total":2,"results":[{"id":"clip"}]}`)
 			}
 			if mode == "duplicate" {
 				data = []byte(`{"page":1,"pages":1,"total":2,"results":[{"id":"clip"},{"id":"clip"}]}`)
 			}
+		} else if mode == "history" && strings.HasPrefix(req.URL.Path, "/v1alpha1/meetings/missing-") {
+			code = 404
 		} else if strings.HasSuffix(req.URL.Path, "/clip/download") {
 			code = 302
 			h.Set("Location", "https://media.cloudfront.net/clip?secret=private-error-marker")

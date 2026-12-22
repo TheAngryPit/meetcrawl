@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/TheAngryPit/meetcrawl/internal/material"
+	"github.com/TheAngryPit/meetcrawl/internal/source"
 	ck "github.com/openclaw/crawlkit/backup"
 )
 
@@ -44,6 +45,24 @@ func checkContents(ctx context.Context, db *sql.DB, name string) error {
 			if err := checkHashes(ctx, db, payload.table, payload.column); err != nil {
 				return err
 			}
+		}
+	}
+	var tracked bool
+	if err := db.QueryRowContext(ctx, "select exists(select 1 from sqlite_schema where type='table' and name='last_capture_ids')").Scan(&tracked); err != nil {
+		return err
+	}
+	if tracked {
+		var run, count int
+		var detail string
+		if err := db.QueryRowContext(ctx, "select id,artifact_count,detail from sync_runs where code=? order by id desc limit 1", source.OutcomeOK).Scan(&run, &count, &detail); err != nil {
+			return err
+		}
+		r, err := reconcileCapture(ctx, db, source.Kind(name), run, count, source.ParseCaptureCounts(detail), count)
+		if err != nil {
+			return err
+		}
+		if r.State != "complete" {
+			return errors.New("inconsistent captured identities")
 		}
 	}
 	return material.Each(ctx, db, nil)

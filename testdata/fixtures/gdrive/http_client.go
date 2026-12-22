@@ -85,6 +85,10 @@ func (d *driveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				panic("missing Drive metadata")
 			}
 			clip := recording("clip", true)
+			switch d.scenario {
+			case "damaged", "truncated", "redirect":
+				clip["version"] = "9"
+			}
 			if d.scenario == "no-hash" || d.scenario == "changed" {
 				delete(clip, "sha256Checksum")
 			}
@@ -106,6 +110,9 @@ func (d *driveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			body = []byte(fmt.Sprintf(`{"error":{"code":403,"message":"private-error-marker","errors":[{"reason":"%s"}]}}`, reason))
 		}
 	case "/drive/v3/files/clip":
+		if d.scenario == "resume" {
+			panic("completed recording downloaded twice")
+		}
 		if q.Get("alt") != "media" {
 			body = jsonBody(recording("clip", true))
 			if d.scenario == "changed" {

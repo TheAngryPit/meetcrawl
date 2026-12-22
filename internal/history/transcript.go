@@ -69,5 +69,9 @@ func ReplaceTranscriptArtifacts(ctx context.Context, tx *sql.Tx, artifacts []Sto
 			return err
 		}
 	}
-	return RecordCapture(ctx, tx, counts, len(artifacts), finishedAt)
+	ids := make([]string, 0, len(artifacts))
+	for _, a := range artifacts {
+		ids = append(ids, a.Artifact.SourceID)
+	}
+	return RecordCapture(ctx, tx, counts, ids, finishedAt)
 }

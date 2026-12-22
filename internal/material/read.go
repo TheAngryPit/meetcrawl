@@ -66,7 +66,7 @@ or exists(select 1 from file_objects o where not exists(select 1 from file_captu
 			report.Listed != report.Captured+report.Failed+report.Unsupported+report.Unavailable+report.Invalid ||
 			min(report.Captured, report.Failed, report.Unsupported, report.Unavailable, report.Invalid, report.Unchanged) < 0 ||
 			report.DownloadDenied < 0 || report.Missing < 0 || report.DownloadDenied > report.Unavailable-report.Missing ||
-			report.Unchanged > report.Captured || report.Bytes < 0 {
+			report.Reused < 0 || report.Reused > report.Unchanged || report.Unchanged > report.Captured || report.Bytes < 0 {
 			return nil, errCorrupt
 		}
 		r.LastSync = &report

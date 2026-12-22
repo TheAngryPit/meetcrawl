@@ -41,6 +41,9 @@ func CreateDue(ctx context.Context, c config.Config, repo, key string, interval 
 	if len(names) == 0 && interval > 0 {
 		return "", false, errors.New("create and verify a first manual backup before scheduling")
 	}
+	if err := validateKeyPath(repo, key); err != nil {
+		return "", false, err
+	}
 	required := map[string]bool{}
 	if len(names) > 0 {
 		latest := names[len(names)-1]
@@ -97,6 +100,19 @@ func checkContinuity(ctx context.Context, c config.Config, repo, key string, nam
 		}
 		if err != nil || !info.Mode().IsRegular() {
 			return false, fmt.Errorf("missing or inaccessible backup source: %s", name)
+		}
+		if info.Mode().Perm()&0400 == 0 || info.Size() == 0 {
+			return false, fmt.Errorf("unreadable backup source: %s", name)
+		}
+		db, err := database(path)
+		if err != nil {
+			return false, err
+		}
+		var schema int
+		err = db.QueryRowContext(ctx, "pragma schema_version").Scan(&schema)
+		db.Close()
+		if err != nil {
+			return false, fmt.Errorf("unreadable backup source: %s", name)
 		}
 		required[name] = true
 		delete(previous, name)

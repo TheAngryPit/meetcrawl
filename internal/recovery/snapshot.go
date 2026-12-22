@@ -152,32 +152,6 @@ func Create(ctx context.Context, c config.Config, repo, key string) (string, err
 }
 
 func createLocked(ctx context.Context, c config.Config, repo, key string, names []string, required map[string]bool) (string, error) {
-	if err := os.MkdirAll(filepath.Dir(key), 0700); err != nil {
-		return "", err
-	}
-	realRepo, err := filepath.EvalSymlinks(repo)
-	if err != nil {
-		return "", err
-	}
-	keyDir, err := filepath.EvalSymlinks(filepath.Dir(key))
-	if err != nil {
-		return "", err
-	}
-	absRepo, err := filepath.Abs(realRepo)
-	if err != nil {
-		return "", err
-	}
-	absKey, err := filepath.Abs(keyDir)
-	if err != nil {
-		return "", err
-	}
-	rel, err := filepath.Rel(absRepo, absKey)
-	if err != nil || filepath.IsLocal(rel) {
-		return "", errors.New("keep the recovery key outside the backup directory")
-	}
-	if info, err := os.Lstat(key); err == nil && (!info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0) {
-		return "", errors.New("expected a private regular recovery key (0600)")
-	}
 	recipient, err := ck.RecipientFromIdentity(key)
 	if len(names) == 0 && errors.Is(err, os.ErrNotExist) {
 		recipient, err = ck.EnsureIdentity(key)
@@ -422,4 +396,34 @@ func checkCoverage(ctx context.Context, index string, dbs map[string][]string) e
 		}
 	}
 	return rows.Err()
+}
+
+func validateKeyPath(repo, key string) error {
+	if err := os.MkdirAll(filepath.Dir(key), 0700); err != nil {
+		return err
+	}
+	realRepo, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		return err
+	}
+	keyDir, err := filepath.EvalSymlinks(filepath.Dir(key))
+	if err != nil {
+		return err
+	}
+	absRepo, err := filepath.Abs(realRepo)
+	if err != nil {
+		return err
+	}
+	absKey, err := filepath.Abs(keyDir)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(absRepo, absKey)
+	if err != nil || filepath.IsLocal(rel) {
+		return errors.New("keep the recovery key outside the backup directory")
+	}
+	if info, err := os.Lstat(key); err == nil && (!info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0) {
+		return errors.New("expected a private regular recovery key (0600)")
+	}
+	return nil
 }

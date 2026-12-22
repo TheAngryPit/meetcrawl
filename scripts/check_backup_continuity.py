@@ -3,6 +3,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,16 @@ def check(root):
     for args in (("backup",), periodic):
         run(home, *args, "--key", str(otherkey), fail=True)
     db, = home.rglob("exportcrawl.db")
+    inside = repo / "misplaced-key"
+    shutil.copyfile(key, inside)
+    inside.chmod(0o600)
+    run(home, *periodic, "--key", str(inside), fail=True)
+    inside.unlink()
+    db.chmod(0)
+    try:
+        run(home, *periodic, fail=True)
+    finally:
+        db.chmod(0o600)
     hidden = db.with_suffix(".hidden")
     db.rename(hidden)
     run(home, "backup", fail=True)

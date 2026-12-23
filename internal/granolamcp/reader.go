@@ -406,24 +406,16 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 		}
 		return nil
 	}
-	requests := 0
+	requests, batchSize := 0, 10
 	for len(remaining) > 0 {
 		if requests == 10 {
-			if err := save(); err != nil {
-				return nil, err
-			}
 			return nil, ErrQuota
 		}
-		count := min(10, len(remaining))
+		count := min(batchSize, len(remaining))
 		batch := remaining[:count]
 		var d detail
 		requests++
 		if err := call(ctx, "get_meetings", map[string]any{"meeting_ids": batch, "attachments": "none"}, &d); err != nil {
-			if len(cached) > 0 {
-				if saveErr := save(); saveErr != nil {
-					return nil, saveErr
-				}
-			}
 			return nil, err
 		}
 		requested := map[string]bool{}
@@ -474,8 +466,15 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 			observed[id] = true
 			omitted = append(omitted, id)
 		}
-		if len(observed) != len(requested) || len(d.Meetings) == 0 {
+		if len(observed) != len(requested) {
 			return nil, ErrIncomplete
+		}
+		if len(d.Meetings) == 0 {
+			if count == 1 {
+				return nil, ErrIncomplete
+			}
+			batchSize = count / 2
+			continue
 		}
 		remaining = append(omitted, remaining[count:]...)
 		if err := save(); err != nil {

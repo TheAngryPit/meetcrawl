@@ -104,6 +104,7 @@ func TestMCPorterCachedOAuthSynthetic(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	const token = "synthetic-test-token"
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -468,5 +469,31 @@ func TestNarrowIncompleteWindow(t *testing.T) {
 	rows, err := read(t.Context(), fake, time.Now())
 	if err != nil || len(rows) != 1 || calls != 3 {
 		t.Fatalf("rows=%d calls=%d err=%v", len(rows), calls, err)
+	}
+}
+
+func TestFullyOmittedBatchShrinks(t *testing.T) {
+	for _, always := range []bool{false, true} {
+		base := stub(t, "ok")
+		calls := 0
+		fake := func(ctx context.Context, tool string, args, out any) error {
+			if tool == "get_meetings" {
+				calls++
+				ids := args.(map[string]any)["meeting_ids"].([]string)
+				if always || len(ids) > 1 {
+					raw, _ := json.Marshal(map[string]any{"meetings": []any{}, "omitted_meetings": ids})
+					return decode(raw, out)
+				}
+			}
+			return base(ctx, tool, args, out)
+		}
+		rows, err := read(t.Context(), fake, time.Now())
+		if always {
+			if !errors.Is(err, ErrIncomplete) || calls != 2 {
+				t.Fatalf("expected single refusal: %v %d", err, calls)
+			}
+		} else if err != nil || len(rows) != 2 || calls != 3 {
+			t.Fatalf("failed split: %v %d", err, calls)
+		}
 	}
 }

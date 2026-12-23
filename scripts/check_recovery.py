@@ -97,12 +97,15 @@ def check_provider_boundaries(root):
     for args in (["--fixture"], ["--fixture="], ["--fixture", "  "], ["--fixture", "--files"],
                  ["--files", "--fixture=synthetic", "--fixture="],
                  ["--files", "-fixture="], ["-fixture=synthetic"],
-                 ["--files", "--fixture=synthetic", "-fixture="]):
+                 ["--files", "--fixture=synthetic", "-fixture="],
+                 ["--files", "--source", "--fixture=DIR", "--source", "otter"],
+                 ["--config", "--fixture=DIR", "--files"]):
         proc = subprocess.run(
             [sys.argv[1], "--json", "sync", "--source", "otter", *args],
             env={"HOME": str(home), "PATH": os.environ["PATH"]},
             text=True, capture_output=True, check=False)
-        assert proc.returncode and "--fixture requires a directory" in proc.stdout, proc
+        error = json.loads(proc.stdout)["error"]
+        assert proc.returncode and error in {"--fixture requires a value", "unknown or repeated sync option"}, proc
     fixtures = Path(__file__).resolve().parents[1] / "testdata/fixtures/otter/supported"
     linked = shutil.copytree(fixtures, root / "linked-otter")
     audio = linked / "audio-synthetic1.mp3"

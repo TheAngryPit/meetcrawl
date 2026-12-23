@@ -30,6 +30,10 @@ type ConfigView interface {
 	ZoomArchiveDB() string
 	TeamsArchiveDB() string
 	OtterArchiveDB() string
+	OpenClawArchiveDB() string
+	ForesightArchiveDB() string
+	ChatGPTMeetingsArchiveDB() string
+
 	ZoomConfig() (tokenRef, from, to string)
 	TeamsConfig() (tokenRef string, meetingIDs []string)
 	OtterTokenRef() string

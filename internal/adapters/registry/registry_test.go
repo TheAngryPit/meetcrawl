@@ -75,7 +75,7 @@ func TestBuiltinAdaptersImplementContract(t *testing.T) {
 		CrawlerVersion: "test",
 		Secrets:        registry.MapSecrets{},
 	}
-	for _, name := range []registry.Name{"openwhispr", "gmeet", "export-file", "grain", "granola", "fireflies", "fathom", "krisp", "circleback", "tldv", "pocket", "zoom", "teams", "otter"} {
+	for _, name := range []registry.Name{"openwhispr", "gmeet", "export-file", "grain", "granola", "fireflies", "fathom", "krisp", "circleback", "tldv", "pocket", "zoom", "teams", "otter", "foresight", "openclaw", "chatgpt-meetings"} {
 		name := name
 		t.Run(string(name), func(t *testing.T) {
 			adp, err := registry.NewAdapter(name, deps, registry.SyncOptions{})

@@ -23,14 +23,15 @@ def main():
     parser.add_argument("--max-snapshots", type=int, default=30)
     parser.add_argument("--cloud", choices=["pocket", "fathom", "granola", "krisp"], action="append", default=[])
     parser.add_argument("--granola-private", action="store_true")
-    local = ("openwhispr", "krisp", "granola")
+    imports = ("openclaw", "foresight", "chatgpt-meetings")
+    local = ("openwhispr", "krisp", "granola", *imports)
     for name in local:
         parser.add_argument("--" + name + "-dir", type=absolute)
     args = parser.parse_args()
     sources = []
     options = []
     for name in local:
-        folder = getattr(args, name + "_dir")
+        folder = getattr(args, name.replace("-", "_") + "_dir")
         if folder:
             sources.append((name, ["--source-dir", folder]))
             options.extend(["--" + name + "-dir", folder])
@@ -66,16 +67,18 @@ def main():
         failed = False
         for name, flags in sources:
             try:
-                scan = subprocess.run([*binary, "sync", "--source", name, "--files", *flags],
+                mode = [] if name in imports else ["--files"]
+                scan = subprocess.run([*binary, "sync", "--source", name, *mode, *flags],
                                       capture_output=True, timeout=7200)
                 data = json.loads(scan.stdout)
                 complete = (scan.returncode == 0 and isinstance(data, dict) and
                             data.get("ok") is True and isinstance(data.get("result"), dict) and
-                            data["result"].get("state") == "complete")
-            except (subprocess.TimeoutExpired, ValueError):
+                            (data["result"].get("state") == "complete" if mode else
+                             data["result"].get("code") == "ok" and data["result"].get("artifacts", 0) > 0))
+            except (subprocess.TimeoutExpired, ValueError, TypeError, OSError):
                 complete = False
             if not complete:
-                print(f"{name} file capture incomplete", file=sys.stderr)
+                print(f"{name} capture incomplete", file=sys.stderr)
                 failed = True
         backup = subprocess.run([*binary, "backup", "--if-due", "24h",
                                "--max-snapshots", str(args.max_snapshots),

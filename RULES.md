@@ -6,6 +6,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 
 | Rule | Enforced by | Past mistake it caught |
 |---|---|---|
+| Local meeting imports require an explicit folder. Preserve searchable content and original bytes through restore and reject partial connector pages. | `scripts/check_recovery.py`, `scripts/check_schedule.py` and `contrib/chatgpt-meetings/test_export.py` | Synthetic restore and pagination checks. |
 | A malformed fixture option must never select live sync. Reject linked fixture audio and colliding archive paths. | `check_provider_boundaries` in `scripts/check_recovery.py` | Synthetic review reproduced all three cases. |
 | A timing-only edit survives recovery even when the normalized text and provider revision stay unchanged. A retry adds no duplicate. | `check_segment_edits` and `check_all_sources` in `scripts/check_recovery.py` | Grain segment boundaries were lost during normalization. |
 | Verify content hashes and indexed source records before publishing or restoring a snapshot. | `check_inconsistent_sources` in `scripts/check_recovery.py` | Valid SQLite and encrypted chunks hid a damaged original and a different archive of the same kind. |

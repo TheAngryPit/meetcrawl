@@ -58,6 +58,7 @@ type Entry struct {
 	FileScope        string
 	SupportsBackfill bool
 	FileFixtures     bool
+	ImportDirectory  bool
 	FileDirectory    bool
 	Name             Name
 	Kind             source.Kind
@@ -374,6 +375,7 @@ func init() {
 		},
 	})
 	registerCloud()
+	registerImports()
 }
 
 // Names returns registered adapter names in stable registration order.

@@ -119,7 +119,7 @@ func scan(ctx context.Context, dir string, cfg Paths, open func() (Store, error)
 			return material.Report{}, errors.New("cannot close meeting directory")
 		}
 	}
-	if err := checkFileArchive(cfg, sourceDir, opened, allInfos); err != nil {
+	if err := CheckFileArchive(cfg, sourceDir, opened, allInfos); err != nil {
 		return material.Report{}, err
 	}
 	current, err := os.Lstat(sourceDir)
@@ -189,7 +189,7 @@ func sameDirectory(before, after os.FileInfo) bool {
 	return after.IsDir() && before.Mode() == after.Mode() && os.SameFile(before, after) && before.ModTime().Equal(after.ModTime())
 }
 
-func checkFileArchive(cfg Paths, sourceDir string, sourceInfo os.FileInfo, entries []os.FileInfo) error {
+func CheckFileArchive(cfg Paths, sourceDir string, sourceInfo os.FileInfo, entries []os.FileInfo) error {
 	if strings.TrimSpace(cfg.DBPath) == "" || cfg.DBPath == ":memory:" || strings.HasPrefix(cfg.DBPath, "file:") {
 		return errors.New("file sync requires an archive filesystem path")
 	}

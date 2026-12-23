@@ -34,7 +34,8 @@ Commands:
              export --source NAME --out NEW_DIR writes private plaintext copies
   restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database
-  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter)
+  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter|openclaw|foresight|chatgpt-meetings)
+             OpenClaw, Foresight and ChatGPT Meetings require --source-dir DIR
              --backfill resumes interrupted API transcript scans
              --files captures MP4 recordings from circleback, tldv, zoom or teams
              --files --source fireflies captures audio and video from Fireflies
@@ -269,7 +270,10 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 	if files && dual && !cloud && opts.FixtureDir == "" && opts.SourceDir == "" {
 		return reportError(w, flags, fmt.Errorf("choose --cloud or --source-dir DIR for file sync"))
 	}
-	if opts.SourceDB != "" && name != "openwhispr" || opts.SourceDir != "" && name != "export-file" && !(files && entry.FileDirectory) {
+	if entry.ImportDirectory && (opts.SourceDir == "" || files || opts.FixtureDir != "") {
+		return reportError(w, flags, fmt.Errorf("meeting exports require --source-dir DIR without --files or --fixture"))
+	}
+	if opts.SourceDB != "" && name != "openwhispr" || opts.SourceDir != "" && name != "export-file" && !entry.ImportDirectory && !(files && entry.FileDirectory) {
 		return reportError(w, flags, fmt.Errorf("local source path does not apply to this adapter"))
 	}
 	cfg, _, err := mconfig.Load(flags.ConfigPath)

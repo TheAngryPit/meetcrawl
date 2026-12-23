@@ -11,6 +11,10 @@ import (
 type Kind string
 
 const (
+	KindOpenClaw        Kind = "openclaw"
+	KindForesight       Kind = "foresight"
+	KindChatGPTMeetings Kind = "chatgpt-meetings"
+
 	KindOpenWhispr  Kind = "openwhispr"
 	KindGMeetGemini Kind = "gmeet-gemini"
 	KindExportFile  Kind = "export-file"

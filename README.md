@@ -285,6 +285,24 @@ Phase adapters, which fetch over the source's REST or GraphQL API with a key kep
 - Microsoft Teams
 - Otter
 
+### Local meeting exports
+
+Choose a separate private folder for each export, outside the archive. Run the sync commands for the sources you use, then rebuild the search index.
+
+```sh
+meetcrawl sync --source foresight --source-dir /exports/foresight
+meetcrawl sync --source openclaw --source-dir /exports/openclaw
+meetcrawl sync --source chatgpt-meetings --source-dir /exports/chatgpt
+meetcrawl index
+meetcrawl status --coverage
+```
+
+- **Google AI Edge Foresight** reads each top-level UTF-8 Markdown file as one set of notes. Use stable, distinct filenames. Replacing a file creates a revision when its bytes change. Renaming creates a new identity. A date-range export in one file stays together. The importer does not read the app database or infer meeting boundaries.
+- **[OpenClaw Meetings](contrib/openclaw/README.md)** reads previously exported session folders and preserves the metadata, transcript and available summary files in one JSON bundle per session. Export sessions separately with the [OpenClaw CLI](https://docs.openclaw.ai/cli/transcripts). It writes to its own state directory.
+- **[ChatGPT Meetings](contrib/chatgpt-meetings/README.md)** reads a completed `chatgpt-meetings.json` from the bridge. A connector-enabled runtime must supply the Python transport. The bridge uses private note IDs, follows pagination and preserves each available note with its source response. A note without readable text counts as skipped. An export without readable notes fails.
+
+The scheduler accepts `--foresight-dir`, `--openclaw-dir` and `--chatgpt-meetings-dir` to reimport existing exports before backup. It does not refresh them at the provider or rebuild the index. Neither `sync --source all` nor the menu bar selects these folders. Imports reject links and limit each input file to 32 MiB. Keep exports private and stable while importing. A successful scan covers the selected export only. Validation used synthetic data.
+
 ### Zoom, Teams and Otter
 
 These adapters have synthetic test coverage. Live account behavior remains unverified. Configure only the sections you need. Replace the example dates and IDs. Each `token_ref` names a keychain account under `meetcrawl` or a reference for the configured 1Password provider. Keep tokens out of TOML. Renew expired access tokens in the secret store.

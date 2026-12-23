@@ -154,7 +154,11 @@ def check_all_sources(root):
         folder = root / (name + "-media")
         folder.mkdir()
         recordings[name] = b"%PDF-1.7\nsynthetic " + name.encode() + b"\n%%EOF\n"
-        (folder / "agenda.pdf").write_bytes(recordings[name])
+        filename = "agenda.pdf"
+        if name == "openwhispr":
+            filename = "OpenWhispr-synthetic.webm"
+            recordings[name] = bytes.fromhex("1a45dfa38b4282847765626d18538067") + b"synthetic"
+        (folder / filename).write_bytes(recordings[name])
         args = ("sync", "--source", name, "--files")
         run(live, *args, fail=True)
         for attempt in range(2):

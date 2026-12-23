@@ -125,7 +125,7 @@ def check_all_sources(root):
     run(live, "init")
     empty = coverage(live)
     assert all(p["local"] is None for p in empty.values())
-    media = {"gmeet","grain","tldv","circleback","fireflies","export-file","zoom","teams","otter"}
+    media = {"gmeet","grain","tldv","circleback","fireflies","export-file","zoom","teams","otter","fathom","pocket","openwhispr","krisp","granola"}
     for name,row in empty.items():
         scan = row["file_scan"]
         assert scan["state"] == ("unknown" if name in media else "unsupported")
@@ -138,6 +138,8 @@ def check_all_sources(root):
         run(live, "sync", "--source", source, "--fixture", str(fixtures / folder / "supported"))
     teams = json.loads((fixtures / "teams/supported/meetings.json").read_text())
     recordings = {
+        "pocket": next((fixtures / "pocket/supported").glob("audio-*.mp3")).read_bytes(),
+        "fathom": base64.b64decode((fixtures / "fathom/supported/recording.mp4.b64").read_bytes()),
         "zoom": base64.b64decode((fixtures / "zoom/supported/recording.mp4.b64").read_bytes()),
         "teams": base64.b64decode(teams["meetings"]["synthetic-meeting"]["recordings"][0]["data"]),
         "otter": (fixtures / "otter/supported/audio-synthetic1.mp3").read_bytes(),
@@ -148,6 +150,16 @@ def check_all_sources(root):
                        "--fixture", str(fixtures / name / "supported"))
             assert scan["captured"] == 1 and scan["unchanged"] == attempt, scan
             assert scan["unavailable"] == int(name == "otter")
+    for name in ("openwhispr", "granola", "krisp"):
+        folder = root / (name + "-media")
+        folder.mkdir()
+        recordings[name] = b"%PDF-1.7\nsynthetic " + name.encode() + b"\n%%EOF\n"
+        (folder / "agenda.pdf").write_bytes(recordings[name])
+        args = ("sync", "--source", name, "--files")
+        run(live, *args, fail=True)
+        for attempt in range(2):
+            scan = run(live, *args, "--source-dir", folder)
+            assert scan["captured"] == 1 and scan["unchanged"] == attempt, scan
     run(live, "index", "--calendar-fixture", str(fixtures / "calendar/synthetic"))
     info = run(live, "backup")
     run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
@@ -183,6 +195,11 @@ def check_all_sources(root):
                     assert hashlib.sha256(data).hexdigest() == digest, db.name
         for table in tables:
             assert rows(fresh, db.name, table) == rows(live, db.name, table)
+    for name in ("openwhispr", "granola", "krisp", "pocket", "fathom"):
+        target = root.resolve() / (name + "-export")
+        run(fresh, "backup", "export", "--source", name, "--out", str(target))
+        entries = json.loads((target / "manifest.json").read_text())
+        assert [(target / e["file"]).read_bytes() for e in entries].count(recordings[name]) == 1, name
     for name in ("zoom", "teams", "otter"):
         assert run(fresh, "search", name + "synthetic")["hits"]
         target = root.resolve() / (name + "-export")

@@ -56,6 +56,30 @@ def check(root):
     restored.mkdir()
     run(restored, "restore", "--repo", replica, "--key", first["key"])
     assert next(restored.rglob("exportcrawl.db")).is_file()
+    folders = {name: root / name for name in ("openwhispr", "krisp", "granola")}
+    options = []
+    for name, folder in folders.items():
+        options.extend(["--" + name + "-dir", folder])
+        if name != "krisp":
+            folder.mkdir()
+            (folder / "agenda.pdf").write_bytes(b"%PDF-1.7\nsynthetic attachment\n%%EOF\n")
+    agent = plistlib.loads(subprocess.check_output([
+        sys.executable, script, "plist", "--binary", Path(sys.argv[1]).resolve(),
+        "--replica-dir", replica, *options], env=env))
+    assert agent["StartInterval"] == 86400
+    tick(fail=True)
+    partial = root / "partial"
+    partial.mkdir()
+    run(partial, "restore", "--repo", replica, "--key", first["key"])
+    for name in ("openwhispr", "granola"):
+        run(partial, "backup", "export", "--source", name, "--out", root / (name + "-export"))
+    folders["krisp"].mkdir()
+    (folders["krisp"] / "agenda.pdf").write_bytes(b"%PDF-1.7\nsynthetic retry\n%%EOF\n")
+    tick()
+    recovered = root / "recovered"
+    recovered.mkdir()
+    run(recovered, "restore", "--repo", replica, "--key", first["key"])
+    run(recovered, "backup", "export", "--source", "krisp", "--out", root / "krisp-export")
     chunk = next(replica.rglob("*.age"))
     chunk.write_bytes(b"synthetic corruption")
     tick(fail=True)

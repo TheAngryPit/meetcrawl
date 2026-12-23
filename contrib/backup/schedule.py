@@ -1,6 +1,7 @@
 """Run one backup check, or emit a macOS LaunchAgent for the same check."""
 import argparse
 import fcntl
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -20,7 +21,21 @@ def main():
     parser.add_argument("--binary", required=True, type=absolute)
     parser.add_argument("--replica-dir", required=True, type=absolute)
     parser.add_argument("--max-snapshots", type=int, default=30)
+    parser.add_argument("--cloud", choices=["pocket", "fathom"], action="append", default=[])
+    local = ("openwhispr", "krisp", "granola")
+    for name in local:
+        parser.add_argument("--" + name + "-dir", type=absolute)
     args = parser.parse_args()
+    sources = {}
+    options = []
+    for name in local:
+        folder = getattr(args, name + "_dir")
+        if folder:
+            sources[name] = ["--source-dir", folder]
+            options.extend(["--" + name + "-dir", folder])
+    for name in dict.fromkeys(args.cloud):
+        sources[name] = []
+        options.extend(["--cloud", name])
     if args.max_snapshots <= 0:
         parser.error("use a positive snapshot limit")
     if args.action == "plist":
@@ -28,9 +43,9 @@ def main():
             "Label": "io.meetcrawl.backup",
             "ProgramArguments": [sys.executable, str(Path(__file__).resolve()), "run",
                                  "--binary", args.binary, "--replica-dir", args.replica_dir,
-                                 "--max-snapshots", str(args.max_snapshots)],
+                                 "--max-snapshots", str(args.max_snapshots), *options],
             "RunAtLoad": True,
-            "StartInterval": 3600,
+            "StartInterval": 86400 if sources else 3600,
             "ProcessType": "Background",
         }, sys.stdout.buffer)
         return 0
@@ -41,9 +56,24 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             sys.exit("another backup check is running")
-        return subprocess.run([*binary, "backup", "--if-due", "24h",
+        failed = False
+        for name, flags in sources.items():
+            try:
+                scan = subprocess.run([*binary, "sync", "--source", name, "--files", *flags],
+                                      capture_output=True, timeout=7200)
+                data = json.loads(scan.stdout)
+                complete = (scan.returncode == 0 and isinstance(data, dict) and
+                            data.get("ok") is True and isinstance(data.get("result"), dict) and
+                            data["result"].get("state") == "complete")
+            except (subprocess.TimeoutExpired, ValueError):
+                complete = False
+            if not complete:
+                print(f"{name} file capture incomplete", file=sys.stderr)
+                failed = True
+        backup = subprocess.run([*binary, "backup", "--if-due", "24h",
                                "--max-snapshots", str(args.max_snapshots),
-                               "--replica-dir", args.replica_dir]).returncode
+                               "--replica-dir", args.replica_dir])
+        return backup.returncode or int(failed)
 
 
 if __name__ == "__main__":

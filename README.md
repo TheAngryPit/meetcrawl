@@ -70,7 +70,7 @@ Run `meetcrawl status --coverage` with writers paused. It reads local archives w
 - **Transcript state** checks text and metadata together, including privacy, calendar links, timestamps and provenance. JSON `current_state_valid` is null if the latest successful sync predates this check. Run a fresh sync to establish a baseline. `invalid_revisions` counts prior versions that fail verification. If a check fails, keep the affected archive and recover a verified copy before syncing again.
 - **Transcript inventory** records identities, versions and original payload references at each successful sync. A missing entry blocks backup and export. Keep the affected archive and recover a verified copy in a fresh installation. JSON `local.inventory` is null until a successful sync establishes the baseline. This cannot detect earlier losses. Inventory entries are checks on retained data, so one meeting can have many entries.
 - **Reconciliation** compares the identities captured by the last successful transcript sync with the current archive. Observed records were captured in that run. Retained records were preserved from earlier runs. Older archives report unknown until another successful sync records those identities. This check covers local membership only. Use the separate originals and file reports to check recoverable bytes.
-- **File scan** reports the latest attempt within the adapter’s file scope. An unreadable or missing archive gives an unknown result. A readable archive without a recorded attempt shows `not_scanned`. OpenWhispr, Granola, Fathom, Krisp and Pocket lack direct file capture. Use the local export importer for files you have obtained separately. A complete scan covers only supported types visible to that account.
+- **File scan** reports the latest attempt within the adapter’s file scope. An unreadable or missing archive gives an unknown result. A readable archive without a recorded attempt shows `not_scanned`. OpenWhispr, Granola and Krisp report only what is in the local folder you selected. A complete scan covers only supported types visible to that account.
 - **Last sync** shows captured records divided by listed records within the adapter’s configured scope. Skips are reported separately. Prior records survive partial listings. A successful listing cannot establish how many items the provider withheld. Failed attempts leave the last successful counts unchanged.
 
 A dash or JSON `null` means the evidence is unavailable. Older archives lack some counters. A busy database has a pending journal or changed during inspection. Retry after writers close. Rebuild stale links with `meetcrawl index` after checking the configured paths.
@@ -95,6 +95,16 @@ For Grain, run `meetcrawl sync --source grain --files` to capture MP4s visible t
 For Fireflies, run `meetcrawl sync --source fireflies --files` to capture accessible audio and video. Each meeting has two possible files. An unavailable video counts separately even when audio is saved. The command requests fresh media links on each run and keeps the bytes in the archive. Export with `--source fireflies`.
 
 Use `meetcrawl sync --source circleback --files` or `meetcrawl sync --source tldv --files` for MP4 recordings. When tl;dv reports at least 10,000 meetings, the adapter requests smaller date ranges and checks their combined identities against the reported count. An unresolvable range or a mismatched count fails the run. A missing recording link is reported as unavailable. If a link expires, rerun the command to request a new one. Downloads from unapproved hosts fail. The archive retains verified bytes independently of provider links.
+
+Use `meetcrawl sync --source pocket --files` for audio and `meetcrawl sync --source fathom --files` for downloadable video or audio-only recordings. Both use the configured account and request fresh links. Fathom generates a download without a delivery address. If generation takes longer than a minute, the capture can fail and needs a retry. Pocket leaves the successful URL response shape unspecified. Check the scan report before relying on these experimental integrations.
+
+For OpenWhispr, Krisp and Granola, choose one dedicated folder per source. Files are stored in that source's archive. The scanner uses the filename as identity within the source and retains changed versions. It does not infer a meeting link. A file must already exist in that folder, for example after an export or a sync from another device. Granola [discards audio after transcription](https://docs.granola.ai/help-center/consent-security-privacy/security-privacy-data-faqs).
+
+```sh
+meetcrawl sync --source openwhispr --files --source-dir "$HOME/meeting-files/openwhispr"
+meetcrawl sync --source krisp --files --source-dir "$HOME/meeting-files/krisp"
+meetcrawl sync --source granola --files --source-dir "$HOME/meeting-files/granola"
+```
 
 Put only the files you intend to archive in a dedicated local folder. Run this separately from transcript sync. It works even when no transcript exists.
 
@@ -187,6 +197,14 @@ plutil -lint "$agent"
 launchctl bootstrap "gui/$(id -u)" "$agent"
 launchctl print "gui/$(id -u)/io.meetcrawl.backup"
 ```
+
+To capture files before backing up, append any of these options to the `run` or `plist` command above.
+
+```sh
+--openwhispr-dir "$HOME/meeting-files/openwhispr" --krisp-dir "$HOME/meeting-files/krisp" --granola-dir "$HOME/meeting-files/granola" --cloud pocket --cloud fathom
+```
+
+With capture enabled the generated agent runs at load and every 24 hours. Each scan requests files again and records an attempt even when the bytes are unchanged. Plan for bandwidth and snapshot growth. Each source gets up to two hours. An empty folder, a partial scan or an inaccessible source makes the job fail visibly. The remaining sources and the backup still run. Inspect `meetcrawl status --coverage` and rerun after fixing the cause. The scheduler needs access to the selected folders and configured credentials for each requested cloud source.
 
 Check the last exit status. Stop with `launchctl bootout "gui/$(id -u)" "$agent"`
 and move the plist out of LaunchAgents. On Linux, run the same single check hourly

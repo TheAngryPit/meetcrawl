@@ -57,6 +57,7 @@ type Entry struct {
 	FileScope        string
 	SupportsBackfill bool
 	FileFixtures     bool
+	FileDirectory    bool
 	Name             Name
 	Kind             source.Kind
 	Scope            string
@@ -90,9 +91,11 @@ func Register(e Entry) {
 
 func init() {
 	Register(Entry{
-		Name:  "openwhispr",
-		Kind:  source.KindOpenWhispr,
-		Scope: "openwhispr SQLite archive",
+		Name:          "openwhispr",
+		FileDirectory: true,
+		FileScope:     "recordings and attachments in the selected local directory only",
+		Kind:          source.KindOpenWhispr,
+		Scope:         "openwhispr SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.OpenWhisprArchiveDB()
 		},
@@ -105,6 +108,7 @@ func init() {
 		NewAdapter: func(d Deps, o SyncOptions) source.Adapter {
 			cfg := d.Config.WhispConfig()
 			return openwhispr.Adapter{
+				SourceDir:      o.SourceDir,
 				Config:         cfg,
 				SourceDB:       o.SourceDB,
 				CrawlerVersion: d.CrawlerVersion,
@@ -135,10 +139,11 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:      "export-file",
-		FileScope: "supported local recordings and attachments",
-		Kind:      source.KindExportFile,
-		Scope:     "export-file SQLite archive",
+		Name:          "export-file",
+		FileDirectory: true,
+		FileScope:     "supported local recordings and attachments",
+		Kind:          source.KindExportFile,
+		Scope:         "export-file SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.ExportFileArchiveDB()
 		},
@@ -185,6 +190,8 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "granola",
+		FileDirectory:    true,
+		FileScope:        "recordings and attachments in the selected local directory only",
 		SupportsBackfill: true,
 		Kind:             source.KindGranola,
 		Scope:            "granola SQLite archive",
@@ -200,6 +207,7 @@ func init() {
 		NewAdapter: func(d Deps, o SyncOptions) source.Adapter {
 			cfg := d.Config.GranolaConfig()
 			return granola.Adapter{
+				SourceDir:      o.SourceDir,
 				Config:         cfg,
 				FixtureDir:     o.FixtureDir,
 				CrawlerVersion: d.CrawlerVersion,
@@ -234,6 +242,8 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "fathom",
+		FileFixtures:     true,
+		FileScope:        "Fathom downloadable recordings",
 		SupportsBackfill: true,
 		Kind:             source.KindFathom,
 		Scope:            "fathom SQLite archive",
@@ -258,6 +268,8 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "krisp",
+		FileDirectory:    true,
+		FileScope:        "recordings and attachments in the selected local directory only",
 		SupportsBackfill: true,
 		Kind:             source.KindKrisp,
 		Scope:            "krisp SQLite archive",
@@ -273,6 +285,7 @@ func init() {
 		NewAdapter: func(d Deps, o SyncOptions) source.Adapter {
 			cfg := d.Config.KrispConfig()
 			return krisp.Adapter{
+				SourceDir:      o.SourceDir,
 				Config:         cfg,
 				FixtureDir:     o.FixtureDir,
 				CrawlerVersion: d.CrawlerVersion,
@@ -332,6 +345,8 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "pocket",
+		FileFixtures:     true,
+		FileScope:        "Pocket recording audio",
 		SupportsBackfill: true,
 		Kind:             source.KindPocket,
 		Scope:            "pocket SQLite archive",

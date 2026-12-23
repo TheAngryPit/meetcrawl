@@ -18,10 +18,10 @@ type fileAdapter interface {
 }
 
 func runFiles(ctx context.Context, w io.Writer, g GlobalFlags, deps registry.Deps, name registry.Name, opts registry.SyncOptions) error {
-	if (name == "export-file") != (opts.SourceDir != "") {
-		return reportError(w, g, errors.New("--source-dir is required for export-file and is only valid for local files"))
-	}
 	entry, _ := registry.EntryFor(name)
+	if entry.FileDirectory != (opts.SourceDir != "") {
+		return reportError(w, g, errors.New("--source-dir is required only for local file sources"))
+	}
 	if opts.FixtureDir != "" && !entry.FileFixtures {
 		return reportError(w, g, errors.New("invalid or unsupported file fixture"))
 	}

@@ -62,16 +62,40 @@ print(json.dumps(reply))
 '''
 
 
-def check(root):
-    home = root / "home"
-    home.mkdir()
+def synthetic_client(root):
     client = root / "mcporter"
     client.write_text(CLIENT)
     client.chmod(0o700)
     (root / "node").symlink_to(sys.executable)
     config = root / "synthetic.json"
     config.write_text(json.dumps({"imports": [], "mcpServers": {"granola": {"url": "https://mcp.granola.ai/mcp"}}}))
-    env = {"HOME": str(home), "PATH": str(root) + os.pathsep + os.environ["PATH"]}
+    return {"GRANOLA_MCP_CONFIG": str(config), "PATH": str(root) + os.pathsep + os.environ["PATH"]}
+
+
+def mcp_call(binary, env, name, arguments):
+    requests = [
+        {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "proof", "version": "1"}}},
+        {"method": "notifications/initialized", "params": {}},
+        {"id": 2, "method": "tools/call", "params": {"name": name, "arguments": arguments}},
+    ]
+    with subprocess.Popen([binary, "mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+        for request in requests:
+            print(json.dumps(dict(request, jsonrpc="2.0")), file=proc.stdin, flush=True)
+            if "id" in request:
+                reply = json.loads(proc.stdout.readline())
+                assert reply["id"] == request["id"]
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+    assert not reply["result"].get("isError"), name
+    return reply["result"]["structuredContent"]
+
+
+def check(root):
+    home = root / "home"
+    home.mkdir()
+    client_env = synthetic_client(root)
+    config = Path(client_env["GRANOLA_MCP_CONFIG"])
+    env = {"HOME": str(home), "PATH": client_env["PATH"]}
     binary = Path(sys.argv[1]).resolve()
 
     def run(*args, fail=False):
@@ -89,7 +113,7 @@ def check(root):
     env["GRANOLA_MCP_CONFIG"] = str(config)
     env["PATH"] = str(home)
     assert b"mcporter executable not found" in run(*sync, fail=True)
-    env["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
+    env["PATH"] = client_env["PATH"]
     mode = root / "mode"
     mode.write_text("limited")
     assert b"quota" in run(*sync, fail=True)
@@ -145,20 +169,7 @@ def check(root):
     env["HOME"] = str(home)
     cfg.write_text(cfg.read_text().replace("rules = []", 'rules = [{source="granola", class="restricted"}]'))
     run("index")
-    requests = [
-        {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "proof", "version": "1"}}},
-        {"method": "notifications/initialized", "params": {}},
-        {"id": 2, "method": "tools/call", "params": {"name": "search_meetings", "arguments": {"query": "Granolasynth"}}},
-    ]
-    with subprocess.Popen([binary, "mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
-        for request in requests:
-            print(json.dumps(dict(request, jsonrpc="2.0")), file=proc.stdin, flush=True)
-            if "id" in request:
-                reply = json.loads(proc.stdout.readline())
-                assert reply["id"] == request["id"]
-        proc.stdin.close()
-        assert proc.wait(timeout=10) == 0
-    assert not reply["result"]["structuredContent"]["hits"]
+    assert not mcp_call(binary, env, "search_meetings", {"query": "Granolasynth"})["hits"]
     env["GRANOLA_MCP_CONFIG"] = str(config)
     mode.write_text("other")
     run(*sync, fail=True)

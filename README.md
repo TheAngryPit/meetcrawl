@@ -63,6 +63,8 @@ A retry lists the source again. It reuses a pending transcript only when the lis
 
 ## Check local coverage
 
+[Check what each of the 18 sources preserves](docs/source-coverage.md) and which exports or recordings need a separate capture.
+
 Run `meetcrawl status --coverage` with writers paused. It reads local archives without contacting providers. Use `meetcrawl --json status --coverage` for counts by source, verified bytes, revision counts and link discrepancies. The report stays outside MCP.
 
 - **Records** counts distinct retained source items. One OpenWhispr note or Gemini document can yield several searchable artifacts. **Indexed** counts current artifacts with matching revision, content and provenance in the index.

@@ -24,9 +24,11 @@ func parseGlobalFlags(args []string) (GlobalFlags, []string) {
 		case strings.HasPrefix(arg, "--config="):
 			flags.ConfigPath = strings.TrimPrefix(arg, "--config=")
 		case arg == "--config":
-			if i+1 < len(args) {
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
 				i++
 				flags.ConfigPath = args[i]
+			} else {
+				rest = append(rest, arg)
 			}
 		default:
 			rest = append(rest, arg)

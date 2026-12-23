@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/TheAngryPit/meetcrawl/internal/adapters/registry"
 	circlebackconfig "github.com/TheAngryPit/meetcrawl/internal/circleback/config"
 	econfig "github.com/TheAngryPit/meetcrawl/internal/exportcrawl/config"
 	fathomconfig "github.com/TheAngryPit/meetcrawl/internal/fathom/config"
@@ -125,7 +126,22 @@ type PocketSection struct {
 	APIKeyRef string `toml:"api_key_ref,omitempty" json:"api_key_ref,omitempty"`
 }
 
+type ZoomSection struct {
+	TokenRef string `toml:"token_ref" json:"token_ref"`
+	From     string `toml:"from" json:"from"`
+	To       string `toml:"to" json:"to"`
+}
+type TeamsSection struct {
+	TokenRef   string   `toml:"token_ref" json:"token_ref"`
+	MeetingIDs []string `toml:"meeting_ids" json:"meeting_ids"`
+}
+type OtterSection struct {
+	TokenRef string `toml:"token_ref" json:"token_ref"`
+}
 type Config struct {
+	Zoom              ZoomSection       `toml:"zoom" json:"zoom"`
+	Teams             TeamsSection      `toml:"teams" json:"teams"`
+	Otter             OtterSection      `toml:"otter" json:"otter"`
 	Version           int               `toml:"version" json:"version"`
 	DBPath            string            `toml:"db_path" json:"db_path"`
 	ReadsDBPath       string            `toml:"reads_db_path" json:"reads_db_path"`
@@ -447,6 +463,9 @@ func Load(configPath string) (Config, string, error) {
 	}
 	if cfg.Calendar.TokenPath == "" {
 		cfg.Calendar.TokenPath = cfg.GMeet.TokenPath
+	}
+	if err := registry.ValidatePaths(registry.IndexArchives(ConfigView(cfg), nil), cfg.DBPath, cfg.ReadsDBPath); err != nil {
+		return Config{}, resolved, err
 	}
 	return cfg, resolved, nil
 }
@@ -778,3 +797,18 @@ func (c ConfigView) TldvConfig() tldvconfig.Config {
 func (c ConfigView) PocketConfig() pocketconfig.Config {
 	return Config(c).PocketConfig()
 }
+
+func (c ConfigView) ZoomArchiveDB() string {
+	return filepath.Join(filepath.Dir(c.DBPath), "zoomcrawl.db")
+}
+func (c ConfigView) TeamsArchiveDB() string {
+	return filepath.Join(filepath.Dir(c.DBPath), "teamscrawl.db")
+}
+func (c ConfigView) OtterArchiveDB() string {
+	return filepath.Join(filepath.Dir(c.DBPath), "ottercrawl.db")
+}
+func (c ConfigView) ZoomConfig() (string, string, string) {
+	return c.Zoom.TokenRef, c.Zoom.From, c.Zoom.To
+}
+func (c ConfigView) TeamsConfig() (string, []string) { return c.Teams.TokenRef, c.Teams.MeetingIDs }
+func (c ConfigView) OtterTokenRef() string           { return c.Otter.TokenRef }

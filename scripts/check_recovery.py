@@ -1,4 +1,5 @@
 """Exercise the packaged CLI against synthetic sources and a fresh home."""
+import base64
 import hashlib
 import json
 import shutil
@@ -90,13 +91,41 @@ def coverage(home):
     return {p["source"]: p for p in report["providers"]}
 
 
+def check_provider_boundaries(root):
+    home = root / "boundary"
+    run(home, "init")
+    for args in (["--fixture"], ["--fixture="], ["--fixture", "  "], ["--fixture", "--files"],
+                 ["--files", "--fixture=synthetic", "--fixture="],
+                 ["--files", "-fixture="], ["-fixture=synthetic"],
+                 ["--files", "--fixture=synthetic", "-fixture="],
+                 ["--files", "--source", "--fixture=DIR", "--source", "otter"],
+                 ["--config", "--fixture=DIR", "--files"]):
+        proc = subprocess.run(
+            [sys.argv[1], "--json", "sync", "--source", "otter", *args],
+            env={"HOME": str(home), "PATH": os.environ["PATH"]},
+            text=True, capture_output=True, check=False)
+        error = json.loads(proc.stdout)["error"]
+        assert proc.returncode and error in {"--fixture requires a value", "unknown or repeated sync option"}, proc
+    fixtures = Path(__file__).resolve().parents[1] / "testdata/fixtures/otter/supported"
+    linked = shutil.copytree(fixtures, root / "linked-otter")
+    audio = linked / "audio-synthetic1.mp3"
+    outside = audio.rename(root / "outside.mp3")
+    audio.symlink_to(outside)
+    run(home, "sync", "--source", "otter", "--files", "--fixture", str(linked), fail=True)
+    assert not rows(home, "ottercrawl.db", "file_chunks")
+    cfg = root / "collision.toml"
+    cfg.write_text(f'version = 1\ndb_path = "{root}/index.db"\npocketcrawl_db = "{root}/zoomcrawl.db"\n')
+    run(home, "--config", str(cfg), "status", "--coverage", fail=True)
+    run(home, "index", "--pocket-db", str(next(home.rglob("ottercrawl.db"))), fail=True)
+
+
 def check_all_sources(root):
     live, fresh = root / "all", root / "offline"
     fixtures = Path(__file__).resolve().parents[1] / "testdata" / "fixtures"
     run(live, "init")
     empty = coverage(live)
     assert all(p["local"] is None for p in empty.values())
-    media = {"gmeet","grain","tldv","circleback","fireflies","export-file"}
+    media = {"gmeet","grain","tldv","circleback","fireflies","export-file","zoom","teams","otter"}
     for name,row in empty.items():
         scan = row["file_scan"]
         assert scan["state"] == ("unknown" if name in media else "unsupported")
@@ -104,25 +133,43 @@ def check_all_sources(root):
     run(live, "sync", "--source", "openwhispr", "--source-db",
         str(fixtures / "openwhispr/supported/transcriptions.db"))
     for source in ("gmeet", "export-file", "grain", "granola", "fireflies",
-                   "fathom", "krisp", "circleback", "tldv", "pocket"):
+                   "fathom", "krisp", "circleback", "tldv", "pocket", "zoom", "teams", "otter"):
         folder = "gdrive" if source == "gmeet" else source
         run(live, "sync", "--source", source, "--fixture", str(fixtures / folder / "supported"))
+    teams = json.loads((fixtures / "teams/supported/meetings.json").read_text())
+    recordings = {
+        "zoom": base64.b64decode((fixtures / "zoom/supported/recording.mp4.b64").read_bytes()),
+        "teams": base64.b64decode(teams["meetings"]["synthetic-meeting"]["recordings"][0]["data"]),
+        "otter": (fixtures / "otter/supported/audio-synthetic1.mp3").read_bytes(),
+    }
+    for name in recordings:
+        for attempt in range(2):
+            scan = run(live, "sync", "--source", name, "--files",
+                       "--fixture", str(fixtures / name / "supported"))
+            assert scan["captured"] == 1 and scan["unchanged"] == attempt, scan
+            assert scan["unavailable"] == int(name == "otter")
     run(live, "index", "--calendar-fixture", str(fixtures / "calendar/synthetic"))
     info = run(live, "backup")
     run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
     report = coverage(live)
-    assert len(report) == 11 and report == coverage(fresh)
-    assert sum(p["local"]["artifacts"] for p in report.values()) == 18
-    assert sum(p["local"]["originals"]["rows"] for p in report.values()) == 17
+    assert len(report) == 14 and report == coverage(fresh)
+    assert sum(p["local"]["artifacts"] for p in report.values()) == 21
+    assert sum(p["local"]["originals"]["rows"] for p in report.values()) == 20
     for name, row in report.items():
-        assert row["file_scan"]["state"] == ("not_scanned" if name in media else "unsupported")
+        state = "not_scanned" if name in media else "unsupported"
+        if name in recordings:
+            state = "partial" if name == "otter" else "complete"
+        assert row["file_scan"]["state"] == state, row
         local = row["local"]
         assert local["records"] == {"openwhispr": 1, "gmeet": 2, "export-file": 4}.get(name, 1)
-        assert local["records"] == local["last_sync"]["listed"] == local["last_sync"]["captured"]
+        assert local["records"] == local["last_sync"]["captured"]
+        skipped = int(name == "otter")
+        assert local["last_sync"]["listed"] == local["records"] + skipped
+        assert local["last_sync"]["no_transcript"] == skipped
         assert row["index"]["matched"] == local["artifacts"] and not row["index"]["stale"]
         assert not local["originals"]["invalid"] and not local["originals"]["missing"]
     databases = list(live.rglob("*.db"))
-    assert len(databases) == 13
+    assert len(databases) == 16
     for db in databases:
         if db.name == "meetcrawl.db":
             continue
@@ -136,6 +183,28 @@ def check_all_sources(root):
                     assert hashlib.sha256(data).hexdigest() == digest, db.name
         for table in tables:
             assert rows(fresh, db.name, table) == rows(live, db.name, table)
+    for name in ("zoom", "teams", "otter"):
+        assert run(fresh, "search", name + "synthetic")["hits"]
+        target = root.resolve() / (name + "-export")
+        run(fresh, "backup", "export", "--source", name, "--out", str(target))
+        entries = json.loads((target / "manifest.json").read_text())
+        assert len(entries) == 2, entries
+        for entry in entries:
+            data = (target / entry["file"]).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == entry["sha256"]
+            if entry["kind"] == "recording":
+                assert data == recordings[name]
+            else:
+                assert (name + "synthetic").encode() in data
+        assert sum(e["kind"] == "recording" for e in entries) == 1
+        before = rows(fresh, name + "crawl.db", "originals")
+        failed = subprocess.run(
+            [sys.argv[1], "--json", "sync", "--source", name,
+             "--fixture", str(fixtures / name / "unsupported")],
+            env={"HOME": str(fresh), "PATH": os.environ["PATH"]},
+            text=True, capture_output=True, check=False)
+        assert failed.returncode and json.loads(failed.stdout)["error"] == "unsupported_schema", failed
+        assert rows(fresh, name + "crawl.db", "originals") == before
     run(fresh, "index", "--reuse-calendar")
     for table in ("meetings", "meeting_contents", "content_sources", "meeting_fidelities"):
         assert rows(fresh, "meetcrawl.db", table) == rows(live, "meetcrawl.db", table)
@@ -367,5 +436,6 @@ with tempfile.TemporaryDirectory() as work:
     check_inconsistent_sources(Path(work))
     check(Path(work))
     check_segment_edits(Path(work))
+    check_provider_boundaries(Path(work))
     check_all_sources(Path(work))
 print("Encrypted recovery, revision history and corruption checks passed")

@@ -11,7 +11,7 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/meetcrawl/config"
 )
 
-func TestEightInterruptedCommits(t *testing.T) {
+func TestInterruptedTranscriptCommits(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
@@ -22,7 +22,7 @@ func TestEightInterruptedCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := registry.Deps{Config: config.ConfigView(cfg), CrawlerVersion: "test", Secrets: registry.MapSecrets{}}
-	for _, name := range []registry.Name{"grain", "granola", "fireflies", "krisp", "circleback", "pocket", "fathom", "tldv"} {
+	for _, name := range []registry.Name{"grain", "granola", "fireflies", "krisp", "circleback", "pocket", "fathom", "tldv", "zoom", "teams", "otter"} {
 		t.Run(string(name), func(t *testing.T) {
 			entry, _ := registry.EntryFor(name)
 			path := entry.ArchivePath(deps.Config)

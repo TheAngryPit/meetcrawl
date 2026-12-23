@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/TheAngryPit/meetcrawl/internal/circleback/api"
-	"github.com/TheAngryPit/meetcrawl/internal/circleback/archive"
 	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
+	"github.com/TheAngryPit/meetcrawl/internal/transcriptarchive"
 )
 
 type Options struct {

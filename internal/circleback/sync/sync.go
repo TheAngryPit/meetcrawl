@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/circleback/api"
-	farchive "github.com/TheAngryPit/meetcrawl/internal/circleback/archive"
 	fconfig "github.com/TheAngryPit/meetcrawl/internal/circleback/config"
 	"github.com/TheAngryPit/meetcrawl/internal/circleback/fixture"
 	"github.com/TheAngryPit/meetcrawl/internal/circleback/ingest"
 	"github.com/TheAngryPit/meetcrawl/internal/history"
 	"github.com/TheAngryPit/meetcrawl/internal/secret"
 	"github.com/TheAngryPit/meetcrawl/internal/source"
+	farchive "github.com/TheAngryPit/meetcrawl/internal/transcriptarchive"
 )
 
 type Options struct {

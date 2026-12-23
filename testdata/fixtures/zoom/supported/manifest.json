@@ -1,0 +1,26 @@
+{
+  "meetings": [
+    {
+      "uuid": "zoom-synthetic-001",
+      "start_time": "2026-01-02T10:00:00Z",
+      "recording_files": [
+        {
+          "id": "transcript-001",
+          "file_type": "TRANSCRIPT",
+          "file_extension": "VTT",
+          "status": "completed",
+          "download_url": "transcript.vtt",
+          "file_size": 71
+        },
+        {
+          "id": "video-001",
+          "file_type": "MP4",
+          "file_extension": "MP4",
+          "status": "completed",
+          "download_url": "recording.mp4.b64",
+          "file_size": 21
+        }
+      ]
+    }
+  ]
+}

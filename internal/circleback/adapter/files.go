@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/TheAngryPit/meetcrawl/internal/circleback/api"
-	"github.com/TheAngryPit/meetcrawl/internal/circleback/archive"
 	"github.com/TheAngryPit/meetcrawl/internal/circleback/config"
 	"github.com/TheAngryPit/meetcrawl/internal/material"
+	"github.com/TheAngryPit/meetcrawl/internal/transcriptarchive"
 )
 
 func (a Adapter) SyncFiles(ctx context.Context) (material.Report, error) {

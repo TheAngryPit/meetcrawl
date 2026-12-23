@@ -193,6 +193,42 @@
             ],
             "json": true,
             "mutates": true
+        },
+        "sync-otter": {
+            "title": "Sync otter",
+            "argv": [
+                "meetcrawl",
+                "sync",
+                "--json",
+                "--source",
+                "otter"
+            ],
+            "json": true,
+            "mutates": true
+        },
+        "sync-teams": {
+            "title": "Sync teams",
+            "argv": [
+                "meetcrawl",
+                "sync",
+                "--json",
+                "--source",
+                "teams"
+            ],
+            "json": true,
+            "mutates": true
+        },
+        "sync-zoom": {
+            "title": "Sync zoom",
+            "argv": [
+                "meetcrawl",
+                "sync",
+                "--json",
+                "--source",
+                "zoom"
+            ],
+            "json": true,
+            "mutates": true
         }
     },
     "capabilities": [
@@ -218,6 +254,9 @@
             "circleback SQLite archive",
             "tldv SQLite archive",
             "pocket SQLite archive",
+            "zoom SQLite archive",
+            "teams SQLite archive",
+            "otter SQLite archive",
             "meetcrawl index SQLite archive"
         ]
     }

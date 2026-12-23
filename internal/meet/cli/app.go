@@ -33,10 +33,11 @@ Commands:
              export --source NAME --out NEW_DIR writes private plaintext copies
   restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database
-  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket)
+  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter)
              --backfill resumes interrupted API transcript scans
-             --files --source circleback or --source tldv captures MP4 recordings
+             --files captures MP4 recordings from circleback, tldv, zoom or teams
              --files --source fireflies captures audio and video from Fireflies
+             --files --source otter captures MP3 recordings
              --files --source grain captures accessible Grain MP4 recordings
              --files --source gmeet captures MP4 files under configured Drive roots
              --files --source export-file --source-dir DIR imports recordings and attachments only
@@ -199,17 +200,53 @@ func (a App) runDoctor(w io.Writer, flags GlobalFlags) error {
 }
 
 func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args []string) error {
-	sourceRaw, ok := flagValue(args, "--source")
-	if !ok || strings.TrimSpace(sourceRaw) == "" {
-		return fmt.Errorf("usage: meetcrawl sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket [flags]")
+	var sourceRaw string
+	var opts registry.SyncOptions
+	values := map[string]*string{"--source": &sourceRaw, "--source-dir": &opts.SourceDir, "--source-db": &opts.SourceDB, "--fixture": &opts.FixtureDir}
+	var files, backfill bool
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--files", "--files=true":
+			if files {
+				return reportError(w, flags, fmt.Errorf("duplicate --files"))
+			}
+			files = true
+			continue
+		case "--backfill":
+			if backfill {
+				return reportError(w, flags, fmt.Errorf("duplicate --backfill"))
+			}
+			backfill = true
+			continue
+		}
+		key, value, inline := strings.Cut(args[i], "=")
+		target := values[key]
+		if target == nil || *target != "" {
+			return reportError(w, flags, fmt.Errorf("unknown or repeated sync option"))
+		}
+		if !inline && i+1 < len(args) {
+			i++
+			value = args[i]
+		}
+		value = strings.TrimSpace(value)
+		if value == "" || strings.HasPrefix(value, "-") {
+			return reportError(w, flags, fmt.Errorf("%s requires a value", key))
+		}
+		*target = value
 	}
-	syncAll := strings.TrimSpace(sourceRaw) == syncAllSource
+	if sourceRaw == "" {
+		return reportError(w, flags, fmt.Errorf("usage: meetcrawl sync --source NAME [flags]"))
+	}
+	syncAll := sourceRaw == syncAllSource
 	var name registry.Name
 	if !syncAll {
 		var err error
 		if name, err = registry.ParseName(sourceRaw); err != nil {
 			return err
 		}
+	}
+	if opts.SourceDB != "" && name != "openwhispr" || opts.SourceDir != "" && name != "export-file" {
+		return reportError(w, flags, fmt.Errorf("local source path does not apply to this adapter"))
 	}
 	cfg, _, err := mconfig.Load(flags.ConfigPath)
 	if err != nil {
@@ -224,24 +261,21 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 		CrawlerVersion: buildinfo.Current().Version,
 		Secrets:        secrets,
 	}
-	opts := registry.SyncOptions{
-		SourceDB:   trimFlag(args, "--source-db"),
-		FixtureDir: trimFlag(args, "--fixture"),
-		SourceDir:  trimFlag(args, "--source-dir"),
+	if backfill {
+		entry, ok := registry.EntryFor(name)
+		if !ok || !entry.SupportsBackfill || files || opts != (registry.SyncOptions{}) || len(args) != 3 {
+			return reportError(w, flags, fmt.Errorf("usage: meetcrawl sync --source <transcript API> --backfill"))
+		}
+		ctx = history.RequestBackfill(ctx)
 	}
-	for _, arg := range args {
-		if arg == "--backfill" || strings.HasPrefix(arg, "--backfill=") {
-			entry, ok := registry.EntryFor(name)
-			valid := len(args) == 3 && ((args[0] == "--backfill" && args[1] == "--source") ||
-				(args[0] == "--source" && args[2] == "--backfill"))
-			if !ok || !entry.SupportsBackfill || !valid {
-				return reportError(w, flags, fmt.Errorf("usage: meetcrawl sync --source <transcript API> --backfill"))
-			}
-			ctx = history.RequestBackfill(ctx)
+	if files {
+		if syncAll || opts.SourceDB != "" {
+			return reportError(w, flags, fmt.Errorf("invalid file sync arguments"))
 		}
-		if arg == "--files" || strings.HasPrefix(arg, "--files=") {
-			return runFiles(ctx, w, flags, deps, args)
-		}
+		return runFiles(ctx, w, flags, deps, name, opts)
+	}
+	if name == "openwhispr" && opts.FixtureDir != "" {
+		return reportError(w, flags, fmt.Errorf("openwhispr fixtures require --source-db"))
 	}
 	if syncAll {
 		if opts != (registry.SyncOptions{}) {
@@ -378,11 +412,6 @@ func syncPayload(name registry.Name, opts registry.SyncOptions, outcome source.S
 	return payload
 }
 
-func trimFlag(args []string, name string) string {
-	v, _ := flagValue(args, name)
-	return strings.TrimSpace(v)
-}
-
 func (a App) runIndex(ctx context.Context, w io.Writer, flags GlobalFlags, args []string) error {
 	cfg, _, err := mconfig.Load(flags.ConfigPath)
 	if err != nil {
@@ -406,12 +435,16 @@ func (a App) runIndex(ctx context.Context, w io.Writer, flags GlobalFlags, args 
 		err := fmt.Errorf("index: [export_file] privacy_class is not supported because the index takes classes from privacy rules; set it to %q and add a rule with source = %q and class = %q", source.PrivacyPrivate, source.KindExportFile, class)
 		return reportError(w, flags, err)
 	}
+	archives := registry.IndexArchives(mconfig.ConfigView(cfg), parseArchiveOverrides(args))
+	if err := registry.ValidatePaths(archives, cfg.DBPath, cfg.ReadsDBPath); err != nil {
+		return reportError(w, flags, err)
+	}
 	result, err := build.Run(ctx, build.Options{
 		IndexDBPath:   cfg.DBPath,
 		Privacy:       cfg.Privacy,
 		Calendar:      calendarOpts,
 		ReuseCalendar: hasFlag(args, "--reuse-calendar"),
-		Sources:       toBuildSources(registry.IndexArchives(mconfig.ConfigView(cfg), parseArchiveOverrides(args))),
+		Sources:       toBuildSources(archives),
 	})
 	if err != nil {
 		return reportError(w, flags, err)

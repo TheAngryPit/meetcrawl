@@ -41,7 +41,8 @@ Commands:
              --files --source otter captures MP3 recordings
              --files --source grain captures accessible Grain MP4 recordings
              --files --source gmeet captures MP4 files under configured Drive roots
-             --files --source export-file --source-dir DIR imports recordings and attachments only
+             --files --source pocket or fathom downloads available recordings
+             --files --source-dir DIR reads local files for export-file, openwhispr, krisp or granola
   index      Rebuild meetcrawl.db from registered source archives (optional --calendar-fixture or --reuse-calendar;
              per-source archive overrides: --openwhispr-db / --whispcrawl-db, --gmeet-db /
              --gmeetcrawl-db, --export-file-db / --exportcrawl-db)
@@ -246,7 +247,8 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 			return err
 		}
 	}
-	if opts.SourceDB != "" && name != "openwhispr" || opts.SourceDir != "" && name != "export-file" {
+	entry, _ := registry.EntryFor(name)
+	if opts.SourceDB != "" && name != "openwhispr" || opts.SourceDir != "" && name != "export-file" && !(files && entry.FileDirectory) {
 		return reportError(w, flags, fmt.Errorf("local source path does not apply to this adapter"))
 	}
 	cfg, _, err := mconfig.Load(flags.ConfigPath)

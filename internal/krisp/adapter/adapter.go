@@ -10,6 +10,7 @@ import (
 )
 
 type Adapter struct {
+	SourceDir      string
 	Config         fconfig.Config
 	FixtureDir     string
 	CrawlerVersion string

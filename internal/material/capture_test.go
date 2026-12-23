@@ -229,3 +229,32 @@ func TestMetadataReceiptsUpgradeOnRecapture(t *testing.T) {
 		check(1)
 	}
 }
+
+func TestInterruptedRecordingPassRotatesWithoutDroppingWork(t *testing.T) {
+	db := archive(t)
+	var seen []string
+	stop := errors.New("interrupted")
+	pass := func(interrupt bool) error {
+		_, err := Run(t.Context(), db, func(c *Capture) error {
+			return VisitRecordings(c, []string{"c", "a", "b"}, func(id string) string { return id }, func(id string) error {
+				seen = append(seen, id)
+				if interrupt {
+					return stop
+				}
+				f := video()
+				f.SourceID = id
+				return c.Add(f, bytes.NewReader([]byte(id)))
+			})
+		})
+		return err
+	}
+	if !errors.Is(pass(true), stop) {
+		t.Fatal("interruption lost")
+	}
+	if err := pass(false); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 4 || seen[0] != "a" || seen[1] != "b" || seen[2] != "c" || seen[3] != "a" {
+		t.Fatal(seen)
+	}
+}

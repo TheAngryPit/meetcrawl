@@ -57,6 +57,7 @@ func (a Adapter) list(ctx context.Context, token string) ([]meeting, error) {
 		q.Set("from", a.From)
 		q.Set("to", a.To)
 		q.Set("page_size", "300")
+		q.Set("recording_source_type", "cloud_recording_only")
 		if cursor != "" {
 			q.Set("next_page_token", cursor)
 		}

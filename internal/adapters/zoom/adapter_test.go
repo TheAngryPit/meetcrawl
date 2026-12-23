@@ -111,6 +111,9 @@ func TestListPaginationAndDownload(t *testing.T) {
 		}
 		if req.URL.Host == "api.zoom.us" {
 			calls++
+			if req.URL.Query().Get("recording_source_type") != "cloud_recording_only" {
+				t.Error("expected cloud recordings only")
+			}
 			if req.URL.Query().Get("from") != "2026-01-01" || req.URL.Query().Get("to") != "2026-01-30" {
 				t.Error("incorrect range")
 			}

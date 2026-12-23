@@ -206,6 +206,9 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 	}
 	fixtureCount := 0
 	for i, arg := range args {
+		if arg == "-fixture" || strings.HasPrefix(arg, "-fixture=") {
+			return reportError(w, flags, fmt.Errorf("--fixture requires a directory and two leading dashes"))
+		}
 		if arg == "--fixture" || strings.HasPrefix(arg, "--fixture=") {
 			fixtureCount++
 			dir, _ := flagValue(args[i:], "--fixture")

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/registry"
 	"github.com/TheAngryPit/meetcrawl/internal/material"
@@ -20,7 +21,14 @@ type fileAdapter interface {
 func runFiles(ctx context.Context, w io.Writer, g GlobalFlags, deps registry.Deps, args []string) error {
 	fs := flag.NewFlagSet("sync --files", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fixture := fs.String("fixture", "", "synthetic recording directory")
+	var fixture string
+	fs.Func("fixture", "synthetic recording directory", func(value string) error {
+		if fixture != "" || strings.TrimSpace(value) == "" {
+			return errors.New("invalid or duplicate fixture")
+		}
+		fixture = value
+		return nil
+	})
 	enabled := fs.Bool("files", false, "capture recordings and attachments")
 	source := fs.String("source", "", "one source")
 	dir := fs.String("source-dir", "", "explicit directory to read")
@@ -35,10 +43,10 @@ func runFiles(ctx context.Context, w io.Writer, g GlobalFlags, deps registry.Dep
 		return reportError(w, g, errors.New("--source-dir is required for export-file and is only valid for local files"))
 	}
 	entry, _ := registry.EntryFor(name)
-	if *fixture != "" && !entry.FileFixtures {
+	if fixture != "" && !entry.FileFixtures {
 		return reportError(w, g, errors.New("invalid or unsupported file fixture"))
 	}
-	adapter, err := registry.NewAdapter(name, deps, registry.SyncOptions{SourceDir: *dir, FixtureDir: *fixture})
+	adapter, err := registry.NewAdapter(name, deps, registry.SyncOptions{SourceDir: *dir, FixtureDir: fixture})
 	if err != nil {
 		return reportError(w, g, err)
 	}

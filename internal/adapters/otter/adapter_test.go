@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/source"
 	_ "modernc.org/sqlite"
@@ -138,4 +140,45 @@ func TestRepeatedCursorAndMissingCredentialFailClosed(t *testing.T) {
 	if err == nil || out.Code != source.OutcomeFailed || calls != 0 {
 		t.Fatal("missing token reference accepted")
 	}
+}
+
+func TestRateLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		calls := 0
+		client := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+			calls++
+			status := 200
+			body := ""
+			switch calls {
+			case 1:
+				status = 429
+			case 2:
+				if time.Since(start) < 2*time.Second {
+					t.Fatal("ignored retry delay")
+				}
+				body = `{"meta":{"has_more":false},"data":[{"id":"one"}]}`
+			case 3:
+				if time.Since(start) < 2100*time.Millisecond {
+					t.Fatal("requests not paced")
+				}
+				body = `{"data":{"id":"one","relationships":{"transcript":{"content":"synthetic"}}}}`
+			default:
+				t.Fatal("unexpected retry")
+			}
+			return &http.Response{StatusCode: status, Header: http.Header{"Retry-After": []string{"2"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		})}
+		a := Adapter{DBPath: filepath.Join(t.TempDir(), "archive.db"), TokenRef: "ref", Secrets: credential("synthetic"), HTTPClient: client}
+		if _, err := a.Sync(t.Context()); err != nil || calls != 3 {
+			t.Fatalf("calls=%d err=%v", calls, err)
+		}
+		calls = 0
+		client.Transport = roundTrip(func(req *http.Request) (*http.Response, error) {
+			calls++
+			return &http.Response{StatusCode: 429, Body: http.NoBody, Request: req}, nil
+		})
+		if _, err := a.Sync(t.Context()); err == nil || calls != 3 {
+			t.Fatalf("unbounded retry: %d %v", calls, err)
+		}
+	})
 }

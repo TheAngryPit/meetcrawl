@@ -32,6 +32,9 @@ func (a Adapter) SyncFiles(ctx context.Context) (material.Report, error) {
 			if err != nil {
 				var status statusError
 				switch {
+				case errors.Is(err, statusError(http.StatusTooManyRequests)):
+					sink.Skip(material.Failed)
+					return err
 				case errors.As(err, &status) && int(status) == http.StatusNotFound:
 					sink.Skip(material.Missing)
 				case errors.As(err, &status) && (int(status) == http.StatusForbidden || int(status) == http.StatusUnauthorized):

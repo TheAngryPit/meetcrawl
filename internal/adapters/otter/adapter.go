@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ type Adapter struct {
 	DBPath, TokenRef, FixtureDir, CrawlerVersion string
 	Secrets                                      secret.Provider
 	HTTPClient                                   *http.Client
+	nextRequest                                  time.Time
 }
 
 type page struct {
@@ -48,7 +50,7 @@ func (s statusError) Error() string { return fmt.Sprintf("otter request returned
 var errListSchema = errors.New("otter unsupported list schema")
 var errDetailSchema = errors.New("otter unsupported conversation schema")
 
-func (a Adapter) list(ctx context.Context, token string, visit func(conversation) error) error {
+func (a *Adapter) list(ctx context.Context, token string, visit func(conversation) error) error {
 	seenIDs, seenCursors := map[string]bool{}, map[string]bool{}
 	cursor := ""
 	for pageIndex := 0; ; pageIndex++ {
@@ -188,7 +190,7 @@ func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
 	return out, nil
 }
 
-func (a Adapter) read(ctx context.Context, token, endpoint, fixture string) ([]byte, error) {
+func (a *Adapter) read(ctx context.Context, token, endpoint, fixture string) ([]byte, error) {
 	if a.FixtureDir != "" {
 		body, err := fixtureio.Read(a.FixtureDir, fixture, 32<<20)
 		if err != nil {
@@ -207,9 +209,35 @@ func (a Adapter) read(ctx context.Context, token, endpoint, fixture string) ([]b
 		return nil, errors.New("otter invalid request")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, errors.New("otter request failed")
+	var resp *http.Response
+	for attempt := 0; ; attempt++ {
+		if wait := time.Until(a.nextRequest); wait > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(wait):
+			}
+		}
+		a.nextRequest = time.Now().Add(time.Second / 10)
+		resp, err = client.Do(req)
+		if err != nil {
+			return nil, errors.New("otter request failed")
+		}
+		if resp.StatusCode != http.StatusTooManyRequests || attempt == 2 {
+			break
+		}
+		resp.Body.Close()
+		delay := time.Second << attempt
+		value := resp.Header.Get("Retry-After")
+		if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+			delay = max(delay, time.Duration(seconds)*time.Second)
+		} else if date, err := http.ParseTime(value); err == nil {
+			delay = max(delay, time.Until(date))
+		}
+		a.nextRequest = time.Now().Add(delay)
+		if delay > 30*time.Second {
+			return nil, statusError(http.StatusTooManyRequests)
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

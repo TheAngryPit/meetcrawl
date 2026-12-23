@@ -11,7 +11,6 @@ import (
 	_ "image/png"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -216,26 +215,13 @@ func captureImage(sink *material.Capture, n NoteSummary, a attachment, reader io
 		sink.Skip(material.Invalid)
 		return
 	}
-	tmp, err := os.CreateTemp("", "meetcrawl-image-*")
-	if err != nil {
-		sink.Skip(material.Failed)
-		return
-	}
-	defer tmp.Close()
-	if err = os.Remove(tmp.Name()); err != nil {
-		sink.Skip(material.Failed)
-		return
-	}
-	count, err := io.Copy(tmp, io.LimitReader(reader, maxImageBytes+1))
+	data, err := io.ReadAll(io.LimitReader(reader, maxImageBytes+1))
+	count := int64(len(data))
 	if err != nil || count <= 0 || count > maxImageBytes || size >= 0 && count != size {
 		sink.Skip(material.Invalid)
 		return
 	}
-	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
-		sink.Skip(material.Failed)
-		return
-	}
-	cfg, format, err := image.DecodeConfig(tmp)
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width != a.Width || cfg.Height != a.Height || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
 		sink.Skip(material.Invalid)
 		return
@@ -245,23 +231,15 @@ func captureImage(sink *material.Capture, n NoteSummary, a attachment, reader io
 		sink.Skip(material.Unsupported)
 		return
 	}
-	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
-		sink.Skip(material.Failed)
-		return
-	}
-	if _, _, err = image.Decode(tmp); err != nil {
+	if _, _, err = image.Decode(bytes.NewReader(data)); err != nil {
 		sink.Skip(material.Invalid)
-		return
-	}
-	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
-		sink.Skip(material.Failed)
 		return
 	}
 	rev := n.UpdatedAt
 	if rev == "" {
 		rev = n.CreatedAt
 	}
-	_ = sink.Add(material.File{SourceID: n.ID, AssetID: a.ID, Revision: rev, Kind: "attachment", ContentType: contentType, Size: count}, tmp)
+	_ = sink.Add(material.File{SourceID: n.ID, AssetID: a.ID, Revision: rev, Kind: "attachment", ContentType: contentType, Size: count}, bytes.NewReader(data))
 }
 
 func captureText(sink *material.Capture, n NoteSummary, note noteFiles, includePrivate bool) {

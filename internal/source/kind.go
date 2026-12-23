@@ -22,6 +22,9 @@ const (
 	KindCircleback  Kind = "circleback"
 	KindTldv        Kind = "tldv"
 	KindPocket      Kind = "pocket"
+	KindZoom        Kind = "zoom"
+	KindTeams       Kind = "teams"
+	KindOtter       Kind = "otter"
 )
 
 func (k Kind) String() string { return string(k) }

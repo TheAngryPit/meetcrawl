@@ -74,7 +74,7 @@ Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv
 
 **Adapter vs core boundary.** Anything that links or spans more than one source—calendar enrichment, meeting identity, cross-source dedup—lives in core (`meetcrawl index`, `internal/index`, `internal/calendar`), never inside a source adapter. Adapters only read their own source and write their private archive.
 
-**CLI (`meetcrawl`).** Commands: `init`, `doctor`, `sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket` (`all` syncs each source that is set up and skips the rest with a reason; it exits non-zero only when a source that is set up fails, and it takes no per-source flags. A source is set up when its OpenWhispr database or export `source_dir` exists, the Google OAuth token exists, or its API key resolves from the secret provider. The manifest `sync` command runs `meetcrawl sync --json --source all`, which is what crawlkit's scheduler runs), `index`, `status`, `search`, `metadata --json`, `mcp`, `auth` (gmeet OAuth). `--json` goes before the command. New sources ship by registering one adapter in the registry (no new binary; index and MCP unchanged).
+**CLI (`meetcrawl`).** Commands: `init`, `doctor`, `sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter` (`all` syncs each source that is set up and skips the rest with a reason; it exits non-zero only when a source that is set up fails, and it takes no per-source flags. A source is set up when its OpenWhispr database or export `source_dir` exists, the Google OAuth token exists, or its API key resolves from the secret provider. The manifest `sync` command runs `meetcrawl sync --json --source all`, which is what crawlkit's scheduler runs), `index`, `status`, `search`, `metadata --json`, `mcp`, `auth` (gmeet OAuth). `--json` goes before the command. New sources ship by registering one adapter in the registry (no new binary; index and MCP unchanged).
 
 **Local coverage.** `status --coverage` compares current source records with indexed links using source, artifact ID, revision, content hash and provenance hash. It streams original checksums, reports unavailable counts as null and exposes only aggregates to the owner. Successful syncs store listing counts in `sync_runs.detail` as JSON in the same transaction as the artifacts and originals. Legacy detail strings do not imply zero omissions. Listing scope is the records returned by each adapter, never a provider-wide completeness guarantee.
 
@@ -162,6 +162,16 @@ Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv
 - `meetcrawl sync --source pocket --fixture <dir>` replays synthetic list/transcript fixtures (`testdata/fixtures/pocket/`); CI and proof never call the live API.
 <!-- SPEC-FLAG: pocket-empty-account-fails-closed-2026-10-12 -->
 - Live or fixture sync with zero recordings fails closed (`no pocket recordings returned`), same as other REST phase adapters when the remote list is empty. A successful empty sync (zero artifacts, exit OK) is not specified today.
+
+### Zoom, Teams and Otter
+
+The [configuration and scope table](../README.md#zoom-teams-and-otter) defines each read-only adapter. The registry supplies separate SQLite archives, explicit credentials and discovery limits. File sync runs independently of transcript availability. The three adapters support `--fixture DIR` for both sync modes. Fixtures use only local, regular files. Reject missing or empty fixture arguments before secret resolution.
+
+Zoom keys a transcript by meeting UUID. Teams uses an encoded pair of meeting ID and transcript ID. If Microsoft Graph explicitly [disallows speaker attribution](https://learn.microsoft.com/en-us/graph/api/calltranscript-get?view=graph-rest-1.0), request timestamped text once. Other denials stop sync. Otter keys text by conversation ID. The original bytes determine the revision. Resumption matches a pending original to the current listing and checks its digest. A new full scan is needed to detect edits that leave listing metadata unchanged.
+
+### Granola local storage assessment
+
+Granola documents [offline caching and CSV export](https://docs.granola.ai/help-center/consent-security-privacy/security-privacy-data-faqs) and a [public API](https://docs.granola.ai/introduction). The reviewed documentation provides no versioned desktop cache schema or guarantee that the cache contains all transcripts and revisions. Keep the REST adapter. A cache reader would require a documented format, a consistent read-only snapshot and a way to identify partial, deleted or expired content. CSV is a separate format and is outside the current export-file parser.
 
 ## 6. Meetings index (`meetcrawl index`): thin, rebuildable, read-only over source archives
 Opens each source archive DB with `store.OpenReadOnly` and writes only `meetcrawl.db`. Deleting it and re-running `index` reproduces the same content (an ordered row dump hashes the same).

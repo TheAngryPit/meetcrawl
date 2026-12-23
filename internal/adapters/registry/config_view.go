@@ -27,6 +27,12 @@ type ConfigView interface {
 	CirclebackArchiveDB() string
 	TldvArchiveDB() string
 	PocketArchiveDB() string
+	ZoomArchiveDB() string
+	TeamsArchiveDB() string
+	OtterArchiveDB() string
+	ZoomConfig() (tokenRef, from, to string)
+	TeamsConfig() (tokenRef string, meetingIDs []string)
+	OtterTokenRef() string
 	WhispConfig() wconfig.Config
 	GMeetConfig() gconfig.Config
 	ExportFileConfig() econfig.Config

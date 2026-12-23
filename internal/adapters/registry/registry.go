@@ -56,6 +56,7 @@ type factory func(Deps, SyncOptions) source.Adapter
 type Entry struct {
 	FileScope        string
 	SupportsBackfill bool
+	FileFixtures     bool
 	Name             Name
 	Kind             source.Kind
 	Scope            string
@@ -353,6 +354,7 @@ func init() {
 			}
 		},
 	})
+	registerCloud()
 }
 
 // Names returns registered adapter names in stable registration order.

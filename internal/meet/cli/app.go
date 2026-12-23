@@ -33,10 +33,11 @@ Commands:
              export --source NAME --out NEW_DIR writes private plaintext copies
   restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database
-  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket)
+  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter)
              --backfill resumes interrupted API transcript scans
-             --files --source circleback or --source tldv captures MP4 recordings
+             --files captures MP4 recordings from circleback, tldv, zoom or teams
              --files --source fireflies captures audio and video from Fireflies
+             --files --source otter captures MP3 recordings
              --files --source grain captures accessible Grain MP4 recordings
              --files --source gmeet captures MP4 files under configured Drive roots
              --files --source export-file --source-dir DIR imports recordings and attachments only
@@ -201,7 +202,17 @@ func (a App) runDoctor(w io.Writer, flags GlobalFlags) error {
 func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args []string) error {
 	sourceRaw, ok := flagValue(args, "--source")
 	if !ok || strings.TrimSpace(sourceRaw) == "" {
-		return fmt.Errorf("usage: meetcrawl sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket [flags]")
+		return fmt.Errorf("usage: meetcrawl sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter [flags]")
+	}
+	fixtureCount := 0
+	for i, arg := range args {
+		if arg == "--fixture" || strings.HasPrefix(arg, "--fixture=") {
+			fixtureCount++
+			dir, _ := flagValue(args[i:], "--fixture")
+			if fixtureCount > 1 || strings.TrimSpace(dir) == "" || strings.HasPrefix(dir, "--") {
+				return reportError(w, flags, fmt.Errorf("--fixture requires a directory and may be supplied only once"))
+			}
+		}
 	}
 	syncAll := strings.TrimSpace(sourceRaw) == syncAllSource
 	var name registry.Name
@@ -406,12 +417,16 @@ func (a App) runIndex(ctx context.Context, w io.Writer, flags GlobalFlags, args 
 		err := fmt.Errorf("index: [export_file] privacy_class is not supported because the index takes classes from privacy rules; set it to %q and add a rule with source = %q and class = %q", source.PrivacyPrivate, source.KindExportFile, class)
 		return reportError(w, flags, err)
 	}
+	archives := registry.IndexArchives(mconfig.ConfigView(cfg), parseArchiveOverrides(args))
+	if err := registry.ValidatePaths(archives, cfg.DBPath, cfg.ReadsDBPath); err != nil {
+		return reportError(w, flags, err)
+	}
 	result, err := build.Run(ctx, build.Options{
 		IndexDBPath:   cfg.DBPath,
 		Privacy:       cfg.Privacy,
 		Calendar:      calendarOpts,
 		ReuseCalendar: hasFlag(args, "--reuse-calendar"),
-		Sources:       toBuildSources(registry.IndexArchives(mconfig.ConfigView(cfg), parseArchiveOverrides(args))),
+		Sources:       toBuildSources(archives),
 	})
 	if err != nil {
 		return reportError(w, flags, err)

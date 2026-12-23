@@ -40,6 +40,8 @@ var mediaClient = http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+func MediaClient() http.Client { return mediaClient }
+
 func OpenMedia(ctx context.Context, location, provider string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
 	if err != nil {
@@ -50,7 +52,8 @@ func OpenMedia(ctx context.Context, location, provider string) (*http.Response, 
 		return nil, errMedia
 	}
 	host := strings.ToLower(u.Hostname())
-	allowed := provider == "grain" && strings.HasSuffix(host, ".grain.com") ||
+	allowed := provider == "otter" && strings.HasSuffix(host, ".otter.ai") ||
+		provider == "grain" && strings.HasSuffix(host, ".grain.com") ||
 		provider == "fireflies" && strings.HasSuffix(host, ".fireflies.ai") ||
 		provider == "tldv" && strings.HasSuffix(host, ".tldv.io") ||
 		provider == "circleback" && strings.HasSuffix(host, ".circleback.ai")

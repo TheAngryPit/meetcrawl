@@ -75,7 +75,7 @@ func TestBuiltinAdaptersImplementContract(t *testing.T) {
 		CrawlerVersion: "test",
 		Secrets:        registry.MapSecrets{},
 	}
-	for _, name := range []registry.Name{"openwhispr", "gmeet", "export-file", "grain", "granola", "fireflies", "fathom", "krisp", "circleback", "tldv", "pocket"} {
+	for _, name := range []registry.Name{"openwhispr", "gmeet", "export-file", "grain", "granola", "fireflies", "fathom", "krisp", "circleback", "tldv", "pocket", "zoom", "teams", "otter"} {
 		name := name
 		t.Run(string(name), func(t *testing.T) {
 			adp, err := registry.NewAdapter(name, deps, registry.SyncOptions{})
@@ -263,4 +263,40 @@ func moduleRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func TestCloudOptIn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, "config.toml")
+	deps := registry.Deps{Secrets: registry.MapSecrets{"zoom-ref": "synthetic", "graph-ref": "synthetic", "otter-ref": "synthetic"}}
+	check := func(want bool) {
+		cfg, _, err := mconfig.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deps.Config = mconfig.ConfigView(cfg)
+		for _, name := range []registry.Name{"zoom", "teams", "otter"} {
+			if result := registry.ReadyFor(t.Context(), name, deps); result.Ready != want {
+				t.Fatalf("%s readiness %+v", name, result)
+			}
+		}
+	}
+	check(false)
+	if err := os.WriteFile(path, []byte(`version = 1
+[zoom]
+token_ref = "zoom-ref"
+from = "2026-01-01"
+to = "2026-01-30"
+[teams]
+token_ref = "graph-ref"
+meeting_ids = ["synthetic"]
+[otter]
+token_ref = "otter-ref"
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	deps.Secrets = registry.MapSecrets{}
+	check(false)
 }

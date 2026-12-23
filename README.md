@@ -55,7 +55,7 @@ meetcrawl search "quarterly planning"
 
 ## Resume a transcript scan
 
-Run `meetcrawl sync --source grain --backfill` with one configured transcript API. Grain, Granola, Fireflies, Fathom, Krisp, Pocket, Circleback and tl;dv support this option. Use the same account and archive throughout a scan.
+Run `meetcrawl sync --source grain --backfill` with one configured transcript API. Grain, Granola, Fireflies, Fathom, Krisp, Pocket, Circleback, tl;dv, Zoom, Teams and Otter support this option. Use the same account and archive throughout a scan.
 
 Each validated typed transcript is saved locally before the next request. After a failure, check `status --coverage` for pending transcripts and repeat the command. An encrypted backup carries pending work to a fresh installation. Reconfigure credentials there before resuming.
 
@@ -155,7 +155,7 @@ meetcrawl index --reuse-calendar
 
 The restored index is immediately searchable. The optional last command rebuilds offline using saved Calendar associations for unchanged records. Restore uses default database locations, preserves privacy rules and the MCP restricted allowlist, and refuses existing databases or config. Reconnect sources separately. Keep using the saved key for subsequent backups of that repository.
 
-Sync keeps previously seen records even if a later scan omits them. Edits replace the searchable version. Previous states stay in each archive’s `artifact_revisions` table. The `originals` table keeps supported export files and Gemini document exports byte for byte from the first sync with this version. OpenWhispr keeps the original note and summary text, plus the supported transcript fields. The eight API adapters save structured transcript segments before flattening them for search. These records retain timing and speaker fields supplied by each parser. They exclude unrecognized response fields. A timing-only edit can therefore produce a new archive record without duplicating a search result.
+Sync keeps previously seen records even if a later scan omits them. Edits replace the searchable version. Previous states stay in each archive’s `artifact_revisions` table. The `originals` table keeps supported export files and Gemini document exports byte for byte from the first sync with this version. OpenWhispr keeps the original note and summary text, plus the supported transcript fields. Zoom and Teams preserve WebVTT bytes. Teams also supports timestamped text without speaker names. Otter preserves the text of the transcript. The other eight API adapters save structured transcript segments before flattening them for search. These records retain timing and speaker fields supplied by each parser. They exclude unrecognized response fields. A timing-only edit can therefore produce a new archive record without duplicating a search result.
 
 Run sync again after upgrading to capture material that is still available. Earlier backups cannot reconstruct fields that an older sync discarded. The extra records stay in the local archive and encrypted backups. MCP continues to read the search index.
 
@@ -181,7 +181,7 @@ If indexing fails, the previous index stays in use. Fix the reported problem and
 
 A transcript stays in the tool that recorded it. OpenWhispr stores one local database. Google Meet writes Gemini notes to Drive. Zoom, Teams, Otter, Fireflies, and plain exports each keep a separate copy. Search crosses those tools one at a time. An agent that opens a source can also write to that source.
 
-meetcrawl is source-agnostic. It copies transcripts into one local SQLite index, with a separate adapter for each source. The index and the agent tools stay the same for every adapter. Three core adapters (OpenWhispr, Google Meet/Gemini, export-file) and eight phase adapters (Grain, Granola, Fireflies, Fathom, Krisp, Circleback, tl;dv, Pocket) are registered.
+meetcrawl is source-agnostic. It copies transcripts into one local SQLite index, with a separate adapter for each source. The index and the agent tools stay the same for every adapter. Three core adapters (OpenWhispr, Google Meet/Gemini, export-file) and eleven phase adapters (Grain, Granola, Fireflies, Fathom, Krisp, Circleback, tl;dv, Pocket, Zoom, Teams, Otter) are registered.
 
 ## Principles
 
@@ -213,8 +213,44 @@ Phase adapters, which fetch over the source's REST or GraphQL API with a key kep
 - Circleback
 - tl;dv
 - Pocket
+- Zoom
+- Microsoft Teams
+- Otter
 
-Zoom, Teams and Otter are named in the spec but have no adapter yet. A new adapter uses the same index and the same agent tools.
+### Zoom, Teams and Otter
+
+These adapters have synthetic test coverage. Live account behavior remains unverified. Configure only the sections you need. Replace the example dates and IDs. Each `token_ref` names a keychain account under `meetcrawl` or a reference for the configured 1Password provider. Keep tokens out of TOML. Renew expired access tokens in the secret store.
+
+```toml
+[zoom]
+token_ref = "zoom-access-token"
+from = "2026-01-01"
+to = "2026-01-30"
+
+[teams]
+token_ref = "graph-access-token"
+meeting_ids = ["synthetic-online-meeting-id"]
+
+[otter]
+token_ref = "otter-api-key"
+```
+
+| Source | What the adapter reads | What remains outside the count |
+| --- | --- | --- |
+| [Zoom](https://developers.zoom.us/docs/api/meetings/) | The OAuth user's cloud recordings in one date range of at most one month. One completed VTT per meeting and MP4 files. | Other dates, other users and local recordings. Multiple VTTs for one meeting stop transcript sync. |
+| [Teams](https://learn.microsoft.com/en-us/graph/api/onlinemeeting-list-transcripts?view=graph-rest-1.0) | Microsoft Graph with delegated work or school access. Supply online meeting IDs, not join URLs. Each transcript and each configured meeting without a transcript counts once. [Recording access](https://learn.microsoft.com/en-us/graph/api/callrecording-get?view=graph-rest-1.0) can require the organizer. | Unlisted meetings. The adapter keeps recording and transcript IDs separately. It rejects redirects. |
+| [Otter](https://help.otter.ai/hc/en-us/articles/36130822688279-Otter-ai-Public-API) | Enterprise API key. Owned and shared conversations visible to the key, transcript text and MP3 downloads. | Conversations hidden from the key, summaries, action items and other relationships. |
+
+Run these commands for each configured source, replacing `zoom` with `teams` or `otter` as needed.
+
+```sh
+meetcrawl sync --source zoom --backfill
+meetcrawl sync --source zoom --files
+meetcrawl index
+meetcrawl status --coverage
+```
+
+Repeat Zoom sync for each historical date range. A later scan retains earlier records. Check the file report separately, even when transcript sync finds nothing. A missing recording or a refused media host leaves a gap. The three source databases live beside the index. Use a separate data directory for each account.
 
 ### Google Meet setup
 

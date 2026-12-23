@@ -80,7 +80,7 @@ Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv
 
 **Adapter vs core boundary.** Anything that links or spans more than one source—calendar enrichment, meeting identity, cross-source dedup—lives in core (`meetcrawl index`, `internal/index`, `internal/calendar`), never inside a source adapter. Adapters only read their own source and write their private archive.
 
-**CLI (`meetcrawl`).** Commands: `init`, `doctor`, `sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter|openclaw|foresight|chatgpt-meetings` (`all` syncs each source that is set up and skips the rest with a reason; it exits non-zero only when a source that is set up fails, and it takes no per-source flags. A source is set up when its OpenWhispr database or export `source_dir` exists, the Google OAuth token exists, or its API key resolves from the secret provider. The manifest `sync` command runs `meetcrawl sync --json --source all`, which is what crawlkit's scheduler runs), `index`, `status`, `search`, `metadata --json`, `mcp`, `auth` (gmeet OAuth). `--json` goes before the command. New sources ship by registering one adapter in the registry (no new binary; index and MCP unchanged).
+**CLI (`meetcrawl`).** Commands: `init`, `doctor`, `sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter|openclaw|foresight|chatgpt-meetings|granola-mcp` (`all` syncs each source that is set up and skips the rest with a reason; it exits non-zero only when a source that is set up fails, and it takes no per-source flags. A source is set up when its OpenWhispr database or export `source_dir` exists, the Google OAuth token exists, or its API key resolves from the secret provider. The manifest `sync` command runs `meetcrawl sync --json --source all`, which is what crawlkit's scheduler runs), `index`, `status`, `search`, `metadata --json`, `mcp`, `auth` (gmeet OAuth). `--json` goes before the command. New sources ship by registering one adapter in the registry (no new binary; index and MCP unchanged).
 
 **Local coverage.** `status --coverage` compares current source records with indexed links using source, artifact ID, revision, content hash and provenance hash. It streams original checksums, reports unavailable counts as null and exposes only aggregates to the owner. Successful syncs store listing counts in `sync_runs.detail` as JSON in the same transaction as the artifacts and originals. Legacy detail strings do not imply zero omissions. Listing scope is the records returned by each adapter, never a provider-wide completeness guarantee.
 
@@ -168,6 +168,10 @@ Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv
 - `meetcrawl sync --source pocket --fixture <dir>` replays synthetic list/transcript fixtures (`testdata/fixtures/pocket/`); CI and proof never call the live API.
 <!-- SPEC-FLAG: pocket-empty-account-fails-closed-2026-10-12 -->
 - Live or fixture sync with zero recordings fails closed (`no pocket recordings returned`), same as other REST phase adapters when the remote list is empty. A successful empty sync (zero artifacts, exit OK) is not specified today.
+
+### Granola MCP
+
+The [Basic reader](../README.md#granola-basic-through-mcp) uses an explicit source and dedicated SQLite archive. It validates account identity, follows cursors and duplicate recording IDs, and requires version consistency across transcript pages. Revisions hash the retained JSON fields. A summary-only response cannot replace a captured transcript. Scans are read-only and use cached authorization.
 
 ### Meeting export directories
 

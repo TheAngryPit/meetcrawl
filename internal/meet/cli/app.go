@@ -34,7 +34,8 @@ Commands:
              export --source NAME --out NEW_DIR writes private plaintext copies
   restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database
-  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter|openclaw|foresight|chatgpt-meetings)
+  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter|openclaw|foresight|chatgpt-meetings|granola-mcp)
+             granola-mcp reads the last 30 days through mcporter using GRANOLA_MCP_CONFIG
              OpenClaw, Foresight and ChatGPT Meetings require --source-dir DIR
              --backfill resumes interrupted API transcript scans
              --files captures MP4 recordings from circleback, tldv, zoom or teams
@@ -260,6 +261,9 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 		}
 	}
 	entry, _ := registry.EntryFor(name)
+	if name == "granola-mcp" && (opts != (registry.SyncOptions{}) || backfill || cloud || files) {
+		return reportError(w, flags, fmt.Errorf("use sync --source granola-mcp without additional sync options"))
+	}
 	dual := name == "krisp" || name == "granola"
 	if cloud && (!dual || !files || opts.SourceDir != "" || opts.FixtureDir != "") {
 		return reportError(w, flags, fmt.Errorf("--cloud requires Krisp or Granola --files without local inputs"))

@@ -25,7 +25,7 @@ func ControlManifest(configPath string, cfg mconfig.Config) control.Manifest {
 		"sync":     {Title: "Sync", Argv: []string{"meetcrawl", "sync", "--json", "--source", syncAllSource}, JSON: true, Mutates: true},
 	}
 	for _, name := range registry.Names() {
-		if entry, _ := registry.EntryFor(name); entry.ImportDirectory {
+		if entry, _ := registry.EntryFor(name); entry.ImportDirectory || name == "granola-mcp" {
 			continue
 		}
 		key := syncCommandKey(name)

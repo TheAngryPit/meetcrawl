@@ -21,21 +21,28 @@ def main():
     parser.add_argument("--binary", required=True, type=absolute)
     parser.add_argument("--replica-dir", required=True, type=absolute)
     parser.add_argument("--max-snapshots", type=int, default=30)
-    parser.add_argument("--cloud", choices=["pocket", "fathom"], action="append", default=[])
+    parser.add_argument("--cloud", choices=["pocket", "fathom", "granola", "krisp"], action="append", default=[])
+    parser.add_argument("--granola-private", action="store_true")
     local = ("openwhispr", "krisp", "granola")
     for name in local:
         parser.add_argument("--" + name + "-dir", type=absolute)
     args = parser.parse_args()
-    sources = {}
+    sources = []
     options = []
     for name in local:
         folder = getattr(args, name + "_dir")
         if folder:
-            sources[name] = ["--source-dir", folder]
+            sources.append((name, ["--source-dir", folder]))
             options.extend(["--" + name + "-dir", folder])
     for name in dict.fromkeys(args.cloud):
-        sources[name] = []
+        flags = ["--cloud"] if name in ("krisp", "granola") else []
+        if name == "granola" and args.granola_private:
+            flags.append("--include-private")
+            options.append("--granola-private")
+        sources.append((name, flags))
         options.extend(["--cloud", name])
+    if args.granola_private and "granola" not in args.cloud:
+        parser.error("--granola-private requires --cloud granola")
     if args.max_snapshots <= 0:
         parser.error("use a positive snapshot limit")
     if args.action == "plist":
@@ -57,7 +64,7 @@ def main():
         except BlockingIOError:
             sys.exit("another backup check is running")
         failed = False
-        for name, flags in sources.items():
+        for name, flags in sources:
             try:
                 scan = subprocess.run([*binary, "sync", "--source", name, "--files", *flags],
                                       capture_output=True, timeout=7200)

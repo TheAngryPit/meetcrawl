@@ -40,6 +40,9 @@ func fileScan(scope string, row ProviderCoverage) FileScan {
 	if files == nil || files.LastSync == nil {
 		return FileScan{State: "not_scanned", Scope: scope, Reason: "no recorded file scan"}
 	}
+	if files.LastSync.Scope != "" {
+		scope = files.LastSync.Scope
+	}
 	if files.Invalid > 0 {
 		return FileScan{State: "invalid", Scope: scope, Reason: "stored files failed verification"}
 	}

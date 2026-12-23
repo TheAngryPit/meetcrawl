@@ -18,3 +18,13 @@ func TestMediaRejectsPrivateDestinations(t *testing.T) {
 		}
 	}
 }
+
+func TestFathomMediaHostIsProviderSpecific(t *testing.T) {
+	for _, tc := range []struct{ provider, host string }{
+		{"pocket", "media.fathom.ai"}, {"fathom", "media.fathom.ai.invalid"}, {"fathom", "other.fathom.ai"},
+	} {
+		if _, err := OpenMedia(t.Context(), "https://"+tc.host+"/clip", tc.provider); err != errMedia {
+			t.Fatalf("accepted %s for %s", tc.host, tc.provider)
+		}
+	}
+}

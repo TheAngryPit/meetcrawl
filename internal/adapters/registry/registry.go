@@ -12,6 +12,7 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/gmeet"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/grain"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/granola"
+	"github.com/TheAngryPit/meetcrawl/internal/adapters/granolamcp"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/krisp"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/openwhispr"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/pocket"
@@ -38,9 +39,10 @@ func (n Name) String() string { return string(n) }
 
 // SyncOptions are per-invocation flags for meetcrawl sync.
 type SyncOptions struct {
-	SourceDB   string
-	FixtureDir string
-	SourceDir  string
+	IncludePrivate bool
+	SourceDB       string
+	FixtureDir     string
+	SourceDir      string
 }
 
 // Deps carries shared runtime dependencies for adapters.
@@ -57,6 +59,8 @@ type Entry struct {
 	FileScope        string
 	SupportsBackfill bool
 	FileFixtures     bool
+	ImportDirectory  bool
+	FileDirectory    bool
 	Name             Name
 	Kind             source.Kind
 	Scope            string
@@ -90,9 +94,11 @@ func Register(e Entry) {
 
 func init() {
 	Register(Entry{
-		Name:  "openwhispr",
-		Kind:  source.KindOpenWhispr,
-		Scope: "openwhispr SQLite archive",
+		Name:          "openwhispr",
+		FileDirectory: true,
+		FileScope:     "recordings and attachments in the selected local directory only",
+		Kind:          source.KindOpenWhispr,
+		Scope:         "openwhispr SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.OpenWhisprArchiveDB()
 		},
@@ -105,6 +111,7 @@ func init() {
 		NewAdapter: func(d Deps, o SyncOptions) source.Adapter {
 			cfg := d.Config.WhispConfig()
 			return openwhispr.Adapter{
+				SourceDir:      o.SourceDir,
 				Config:         cfg,
 				SourceDB:       o.SourceDB,
 				CrawlerVersion: d.CrawlerVersion,
@@ -135,10 +142,11 @@ func init() {
 		},
 	})
 	Register(Entry{
-		Name:      "export-file",
-		FileScope: "supported local recordings and attachments",
-		Kind:      source.KindExportFile,
-		Scope:     "export-file SQLite archive",
+		Name:          "export-file",
+		FileDirectory: true,
+		FileScope:     "supported local recordings and attachments",
+		Kind:          source.KindExportFile,
+		Scope:         "export-file SQLite archive",
 		ArchivePath: func(c ConfigView) string {
 			return c.ExportFileArchiveDB()
 		},
@@ -185,6 +193,9 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "granola",
+		FileFixtures:     true,
+		FileDirectory:    true,
+		FileScope:        "recordings and attachments in the selected local directory only",
 		SupportsBackfill: true,
 		Kind:             source.KindGranola,
 		Scope:            "granola SQLite archive",
@@ -200,6 +211,8 @@ func init() {
 		NewAdapter: func(d Deps, o SyncOptions) source.Adapter {
 			cfg := d.Config.GranolaConfig()
 			return granola.Adapter{
+				IncludePrivate: o.IncludePrivate,
+				SourceDir:      o.SourceDir,
 				Config:         cfg,
 				FixtureDir:     o.FixtureDir,
 				CrawlerVersion: d.CrawlerVersion,
@@ -234,6 +247,8 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "fathom",
+		FileFixtures:     true,
+		FileScope:        "Fathom downloadable recordings",
 		SupportsBackfill: true,
 		Kind:             source.KindFathom,
 		Scope:            "fathom SQLite archive",
@@ -258,6 +273,9 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "krisp",
+		FileFixtures:     true,
+		FileDirectory:    true,
+		FileScope:        "Krisp local meeting folders",
 		SupportsBackfill: true,
 		Kind:             source.KindKrisp,
 		Scope:            "krisp SQLite archive",
@@ -273,6 +291,7 @@ func init() {
 		NewAdapter: func(d Deps, o SyncOptions) source.Adapter {
 			cfg := d.Config.KrispConfig()
 			return krisp.Adapter{
+				SourceDir:      o.SourceDir,
 				Config:         cfg,
 				FixtureDir:     o.FixtureDir,
 				CrawlerVersion: d.CrawlerVersion,
@@ -332,6 +351,8 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "pocket",
+		FileFixtures:     true,
+		FileScope:        "Pocket recording audio",
 		SupportsBackfill: true,
 		Kind:             source.KindPocket,
 		Scope:            "pocket SQLite archive",
@@ -355,6 +376,17 @@ func init() {
 		},
 	})
 	registerCloud()
+	registerImports()
+	Register(Entry{
+		Name: "granola-mcp", Kind: source.KindGranolaMCP, Scope: "granola-mcp SQLite archive",
+		ArchivePath: ConfigView.GranolaMCPArchiveDB,
+		Ready: func(context.Context, Deps) Readiness {
+			return skip("use explicit --source granola-mcp for the connected account")
+		},
+		NewAdapter: func(d Deps, _ SyncOptions) source.Adapter {
+			return granolamcp.Adapter{DBPath: d.Config.GranolaMCPArchiveDB(), CrawlerVersion: d.CrawlerVersion}
+		},
+	})
 }
 
 // Names returns registered adapter names in stable registration order.

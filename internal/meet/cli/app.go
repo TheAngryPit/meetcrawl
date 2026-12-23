@@ -34,14 +34,18 @@ Commands:
              export --source NAME --out NEW_DIR writes private plaintext copies
   restore    [--repo DIR] [--key FILE] [--snapshot ID] into a fresh installation
   doctor     Check source archive paths and index database
-  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter)
+  sync       Sync one source adapter, or every source that is set up (--source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter|openclaw|foresight|chatgpt-meetings|granola-mcp)
+             granola-mcp reads the last 30 days through mcporter using GRANOLA_MCP_CONFIG
+             OpenClaw, Foresight and ChatGPT Meetings require --source-dir DIR
              --backfill resumes interrupted API transcript scans
              --files captures MP4 recordings from circleback, tldv, zoom or teams
              --files --source fireflies captures audio and video from Fireflies
              --files --source otter captures MP3 recordings
              --files --source grain captures accessible Grain MP4 recordings
              --files --source gmeet captures MP4 files under configured Drive roots
-             --files --source export-file --source-dir DIR imports recordings and attachments only
+             --files --source pocket or fathom downloads available recordings
+             --files --cloud downloads Krisp notes or Granola notes and images (Granola --include-private opts in to private notes)
+             --files --source-dir DIR reads local files for export-file, openwhispr, krisp or granola
   index      Rebuild meetcrawl.db from registered source archives (optional --calendar-fixture or --reuse-calendar;
              per-source archive overrides: --openwhispr-db / --whispcrawl-db, --gmeet-db /
              --gmeetcrawl-db, --export-file-db / --exportcrawl-db)
@@ -204,7 +208,7 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 	var sourceRaw string
 	var opts registry.SyncOptions
 	values := map[string]*string{"--source": &sourceRaw, "--source-dir": &opts.SourceDir, "--source-db": &opts.SourceDB, "--fixture": &opts.FixtureDir}
-	var files, backfill bool
+	var files, backfill, cloud bool
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--files", "--files=true":
@@ -212,6 +216,16 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 				return reportError(w, flags, fmt.Errorf("duplicate --files"))
 			}
 			files = true
+			continue
+		case "--cloud", "--include-private":
+			target := &cloud
+			if args[i] == "--include-private" {
+				target = &opts.IncludePrivate
+			}
+			if *target {
+				return reportError(w, flags, fmt.Errorf("duplicate %s", args[i]))
+			}
+			*target = true
 			continue
 		case "--backfill":
 			if backfill {
@@ -246,7 +260,24 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 			return err
 		}
 	}
-	if opts.SourceDB != "" && name != "openwhispr" || opts.SourceDir != "" && name != "export-file" {
+	entry, _ := registry.EntryFor(name)
+	if name == "granola-mcp" && (opts != (registry.SyncOptions{}) || backfill || cloud || files) {
+		return reportError(w, flags, fmt.Errorf("use sync --source granola-mcp without additional sync options"))
+	}
+	dual := name == "krisp" || name == "granola"
+	if cloud && (!dual || !files || opts.SourceDir != "" || opts.FixtureDir != "") {
+		return reportError(w, flags, fmt.Errorf("--cloud requires Krisp or Granola --files without local inputs"))
+	}
+	if opts.IncludePrivate && (name != "granola" || !files || !(cloud || opts.FixtureDir != "")) {
+		return reportError(w, flags, fmt.Errorf("--include-private requires Granola file downloads"))
+	}
+	if files && dual && !cloud && opts.FixtureDir == "" && opts.SourceDir == "" {
+		return reportError(w, flags, fmt.Errorf("choose --cloud or --source-dir DIR for file sync"))
+	}
+	if entry.ImportDirectory && (opts.SourceDir == "" || files || opts.FixtureDir != "") {
+		return reportError(w, flags, fmt.Errorf("meeting exports require --source-dir DIR without --files or --fixture"))
+	}
+	if opts.SourceDB != "" && name != "openwhispr" || opts.SourceDir != "" && name != "export-file" && !entry.ImportDirectory && !(files && entry.FileDirectory) {
 		return reportError(w, flags, fmt.Errorf("local source path does not apply to this adapter"))
 	}
 	cfg, _, err := mconfig.Load(flags.ConfigPath)

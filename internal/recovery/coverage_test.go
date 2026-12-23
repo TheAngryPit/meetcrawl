@@ -92,7 +92,7 @@ insert into content_sources values
 		t.Fatal(err)
 	}
 	two, one := 2, 1
-	if report.IndexState != "ready" || !reflect.DeepEqual(report.IndexedMeetings, &two) || len(report.Providers) != 14 {
+	if report.IndexState != "ready" || !reflect.DeepEqual(report.IndexedMeetings, &two) || len(report.Providers) != 18 {
 		t.Fatalf("unexpected report header: %+v", report)
 	}
 	g := provider(t, report, "gmeet")

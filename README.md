@@ -70,7 +70,7 @@ Run `meetcrawl status --coverage` with writers paused. It reads local archives w
 - **Transcript state** checks text and metadata together, including privacy, calendar links, timestamps and provenance. JSON `current_state_valid` is null if the latest successful sync predates this check. Run a fresh sync to establish a baseline. `invalid_revisions` counts prior versions that fail verification. If a check fails, keep the affected archive and recover a verified copy before syncing again.
 - **Transcript inventory** records identities, versions and original payload references at each successful sync. A missing entry blocks backup and export. Keep the affected archive and recover a verified copy in a fresh installation. JSON `local.inventory` is null until a successful sync establishes the baseline. This cannot detect earlier losses. Inventory entries are checks on retained data, so one meeting can have many entries.
 - **Reconciliation** compares the identities captured by the last successful transcript sync with the current archive. Observed records were captured in that run. Retained records were preserved from earlier runs. Older archives report unknown until another successful sync records those identities. This check covers local membership only. Use the separate originals and file reports to check recoverable bytes.
-- **File scan** reports the latest attempt within the adapter’s file scope. An unreadable or missing archive gives an unknown result. A readable archive without a recorded attempt shows `not_scanned`. OpenWhispr, Granola, Fathom, Krisp and Pocket lack direct file capture. Use the local export importer for files you have obtained separately. A complete scan covers only supported types visible to that account.
+- **File scan** reports the latest attempt within the adapter’s file scope. An unreadable or missing archive gives an unknown result. A readable archive without a recorded attempt shows `not_scanned`. Krisp and Granola label the latest file pass by scope. A folder scan does not verify the cloud account or vice versa. A complete scan covers only supported types visible to that account.
 - **Last sync** shows captured records divided by listed records within the adapter’s configured scope. Skips are reported separately. Prior records survive partial listings. A successful listing cannot establish how many items the provider withheld. Failed attempts leave the last successful counts unchanged.
 
 A dash or JSON `null` means the evidence is unavailable. Older archives lack some counters. A busy database has a pending journal or changed during inspection. Retry after writers close. Rebuild stale links with `meetcrawl index` after checking the configured paths.
@@ -96,6 +96,27 @@ For Fireflies, run `meetcrawl sync --source fireflies --files` to capture access
 
 Use `meetcrawl sync --source circleback --files` or `meetcrawl sync --source tldv --files` for MP4 recordings. When tl;dv reports at least 10,000 meetings, the adapter requests smaller date ranges and checks their combined identities against the reported count. An unresolvable range or a mismatched count fails the run. A missing recording link is reported as unavailable. If a link expires, rerun the command to request a new one. Downloads from unapproved hosts fail. The archive retains verified bytes independently of provider links.
 
+Use `meetcrawl sync --source pocket --files` for audio and `meetcrawl sync --source fathom --files` for downloadable video or audio-only recordings. Both use the configured account and request fresh links. Fathom generates a download without a delivery address. If generation takes longer than a minute, the capture can fail and needs a retry. Pocket leaves the successful URL response shape unspecified. Check the scan report before relying on these experimental integrations.
+
+To download notes and images independently of transcript sync, use the configured API accounts.
+
+```sh
+meetcrawl sync --source krisp --files --cloud
+meetcrawl sync --source granola --files --cloud
+```
+
+Krisp saves the AI note block tree as JSON. Granola saves plain text and Markdown summaries and PNG or JPEG photos and screenshots (up to 32 MiB and 20 million pixels) with a separate metadata file that excludes download links. Add `--include-private` to the Granola command only if you want to retain personal notes in both formats. Once captured, they remain in the archive and future backups. A private plaintext export includes these files. The file pass does not add their contents to search or MCP. Image downloads require a permitted storage host. An expired link can be refreshed once. Check coverage for incomplete scans.
+
+In the Krisp desktop app, enable [Local Folder](https://help.krisp.ai/hc/en-us/articles/31895048012060-Local-Folder-Integration) and explicitly select Recordings and Transcripts. Point MeetCrawl at the resulting `Krisp Meetings` folder. This applies to new meetings on that device. Review your configured directory before upgrading. Krisp now includes TXT and Markdown and reads one level of meeting folders. The relative path distinguishes repeated names. In the export manifest, nested files carry the URL-escaped meeting folder after `folder:` in `asset_id`. The `name` field holds the original filename. Continue transcript sync for searchable text.
+
+For OpenWhispr, Krisp and Granola, choose one dedicated folder per source. OpenWhispr desktop can [retain WebM files in its audio folder](https://github.com/OpenWhispr/openwhispr/blob/f3e5c66cb91e7f7167c535ec22e60716cfb1d695/src/helpers/audioStorage.js). Select it only if you intend to archive every supported file there, including dictations. For older Krisp meetings, use [downloaded recordings](https://help.krisp.ai/hc/en-us/articles/30553368057884-Access-your-meetings). Files are stored in that source's archive. The scanner uses the filename as identity within the source and retains changed versions. It does not infer a meeting link. A file must already exist in that folder, for example after an export or a sync from another device. Granola [discards audio after transcription](https://docs.granola.ai/help-center/consent-security-privacy/security-privacy-data-faqs).
+
+```sh
+meetcrawl sync --source openwhispr --files --source-dir "$HOME/meeting-files/openwhispr"
+meetcrawl sync --source krisp --files --source-dir "$HOME/meeting-files/krisp"
+meetcrawl sync --source granola --files --source-dir "$HOME/meeting-files/granola"
+```
+
 Put only the files you intend to archive in a dedicated local folder. Run this separately from transcript sync. It works even when no transcript exists.
 
 ```sh
@@ -103,7 +124,7 @@ meetcrawl sync --source export-file --files --source-dir ~/meeting-files
 meetcrawl status --coverage
 ```
 
-The importer reads the top level and checks file signatures. It accepts MP3, WAV, FLAC, OGG, Opus, M4A, MP4, MOV, WebM, PNG, JPEG, GIF, WebP and PDF. Hidden files, executables, links, directories and unsupported types are skipped. A signature check cannot establish playability or detect sensitive content. Each file must fit within 16 GiB. Allow room for one extra copy in temporary storage while importing and for database growth.
+Except for Krisp meeting folders, the importer reads the top level. It checks file signatures. It accepts MP3, WAV, FLAC, OGG, Opus, M4A, MP4, MOV, WebM, PNG, JPEG, GIF, WebP and PDF. Hidden files, executables, links, directories and unsupported types are skipped. A signature check cannot establish playability or detect sensitive content. Each file must fit within 16 GiB. Allow room for one extra copy in temporary storage while importing and for database growth.
 
 Each completed file survives a later failure. Rerun the same command after an interruption. Equal bytes share storage within one provider. A changed file survives even when its timestamp is unchanged. Check `status --coverage` for the last attempt and totals across all revisions. The archive keeps file data outside search and MCP. For scans with `tracked: true`, coverage counts distinct captures in the latest attempt and retained earlier captures. A repeated file can appear several times in the attempt count. Older scans can lack identity checks.
 
@@ -188,6 +209,14 @@ launchctl bootstrap "gui/$(id -u)" "$agent"
 launchctl print "gui/$(id -u)/io.meetcrawl.backup"
 ```
 
+To capture files before backing up, append any of these options to the `run` or `plist` command above.
+
+```sh
+--openwhispr-dir "$HOME/meeting-files/openwhispr" --krisp-dir "$HOME/meeting-files/krisp" --granola-dir "$HOME/meeting-files/granola" --cloud pocket --cloud fathom
+```
+
+Add `--cloud krisp --cloud granola` for API passes alongside the local folders. Add `--granola-private` only with `--cloud granola` to opt into private notes. With capture enabled the generated agent runs at load and every 24 hours. Each scan requests files again and records an attempt even when the bytes are unchanged. Plan for bandwidth and snapshot growth. Each source gets up to two hours. After interruption, Pocket and Fathom start after the last attempted recording in the new listing and wrap around. They restart at the beginning if the recording disappeared. An empty folder, a partial scan or an inaccessible source makes the job fail visibly. The remaining sources and the backup still run. Inspect `meetcrawl status --coverage` and rerun after fixing the cause. The scheduler needs access to the selected folders and configured credentials for each requested cloud source.
+
 Check the last exit status. Stop with `launchctl bootout "gui/$(id -u)" "$agent"`
 and move the plist out of LaunchAgents. On Linux, run the same single check hourly
 from the owner's scheduler with absolute paths and the same HOME.
@@ -255,6 +284,59 @@ Phase adapters, which fetch over the source's REST or GraphQL API with a key kep
 - Zoom
 - Microsoft Teams
 - Otter
+
+### Granola Basic through MCP
+
+This experimental reader scans the [30 days available on Basic](https://docs.granola.ai/help-center/managing-your-account/subscriptions-and-billing) through the [Granola MCP server](https://www.granola.ai/mcp). It uses the connected account's access. Check which account and workspaces are connected before you run it. The first successful capture binds the archive to a hash of the login email. Use a separate archive if that email changes.
+
+Install mcporter and Node on your PATH. The synthetic transport test used mcporter 0.18.0. Create a dedicated JSON file outside your archive and point `GRANOLA_MCP_CONFIG` to its absolute path. The file selects only the official server. Keep tokens out of it.
+
+```json
+{"imports":[],"mcpServers":{"granola":{"url":"https://mcp.granola.ai/mcp","auth":"oauth"}}}
+```
+
+Authorize once in the browser, then run the sync separately.
+
+```sh
+export GRANOLA_MCP_CONFIG="$HOME/.config/granola-mcp.json"
+mcporter auth granola --config "$GRANOLA_MCP_CONFIG"
+```
+
+Sync uses cached credentials. Repeat authorization if access expires. The reader calls `get_account_info`, `search_meetings` and `get_meetings`. The [Basic tool limits](https://docs.granola.ai/help-center/sharing/integrations/mcp) exclude transcript tools and normally allow ten detail requests per hour. This reader requests up to ten meetings at a time and makes at most ten detail calls per run. Both crawlers share the provider's quota when connected to the same account.
+
+Each scan covers only the [active workspace](https://docs.granola.ai/help-center/sharing/integrations/mcp). Select each additional workspace in Granola and rerun sync separately. Keep the workspace unchanged during each scan. The crawler never switches workspaces.
+
+If sync fails before listing meetings, check the reported configuration path requirement and whether the scheduler can find `mcporter` on its PATH. A rate limit from the MCP client is reported as a quota error. If sync reports a committed archive with a checkpoint cleanup warning, the capture succeeded. Check cache permissions and remove only the stale checkpoint for that account before the next fresh scan.
+
+A scan lists the rolling window and checks the account again before accepting results. If the quota runs out, retry after an hour. Partial batches are stored as sensitive plaintext under `granola-mcp-progress` in the user's private cache, keyed by account. They are outside the archive and backup. A retry lists the window again and uses saved summaries only for IDs still present. A resumed result can include older text until the next fresh scan. The cache is ignored after seven days and cleared after the archive commit succeeds. If a saved ID disappears before retry, the reader preserves its summary in a separate private plaintext `unlisted-*.json` file in the same cache directory. It cannot distinguish expired access from removal. A successful sync that creates such a file warns you in `detail`. The seven-day retry window does not expire these files. They are never imported or backed up automatically. Review them manually before removing them. Delete the progress file to restart a damaged or stale batch. When the server marks a listing incomplete, the reader retries smaller time ranges. An empty scan, a persistently incomplete range or an unexpected schema stops the scan. A record with an explicitly empty summary counts as skipped.
+
+The archive stores an account-scoped ID, title, meeting time and summary. The reader excludes separate private notes, attachments, transcripts and credentials. Text itself can still contain private information. Tests used synthetic JSON and tagged text responses and a synthetic OAuth cache. The live response format and token renewal remain unverified.
+
+```sh
+meetcrawl sync --source granola-mcp
+meetcrawl index
+meetcrawl status --coverage
+```
+
+The MCP archive is separate from the Granola API archive. Using both can show the same meeting twice. Existing restricted Granola rules apply to MCP records as well. Use `granola-mcp` to restrict the MCP archive alone. The bulk sync skips this source. For daily scans before encrypted replication, add `--granola-mcp-config "$GRANOLA_MCP_CONFIG"` to the [backup helper](contrib/backup/schedule.py). It reuses the authorized user's mcporter credentials. An encrypted vault requires a trusted secret manager to provide MCPORTER_VAULT_PASSWORD at runtime. The generated job does not supply secrets. Use manual sync if a secure runtime is unavailable. Never put the password in the plist. Failure leaves the previous capture available for backup and returns a nonzero job status. Rebuild the index to refresh search.
+
+### Local meeting exports
+
+Choose a separate private folder for each export, outside the archive. Run the sync commands for the sources you use, then rebuild the search index.
+
+```sh
+meetcrawl sync --source foresight --source-dir /exports/foresight
+meetcrawl sync --source openclaw --source-dir /exports/openclaw
+meetcrawl sync --source chatgpt-meetings --source-dir /exports/chatgpt
+meetcrawl index
+meetcrawl status --coverage
+```
+
+- **Google AI Edge Foresight** reads each top-level UTF-8 Markdown file as one set of notes. Use stable, distinct filenames. Replacing a file creates a revision when its bytes change. Renaming creates a new identity. A date-range export in one file stays together. The importer does not read the app database or infer meeting boundaries.
+- **[OpenClaw Meetings](contrib/openclaw/README.md)** reads previously exported session folders and preserves the metadata, transcript and available summary files in one JSON bundle per session. Export sessions separately with the [OpenClaw CLI](https://docs.openclaw.ai/cli/transcripts). It writes to its own state directory.
+- **[ChatGPT Meetings](contrib/chatgpt-meetings/README.md)** reads a completed `chatgpt-meetings.json` from the bridge. A connector-enabled runtime must supply the Python transport. The bridge uses private note IDs, follows pagination and preserves each available note with its source response. A note without readable text counts as skipped. An export without readable notes fails.
+
+The scheduler accepts `--foresight-dir`, `--openclaw-dir` and `--chatgpt-meetings-dir` to reimport existing exports before backup. It does not refresh them at the provider or rebuild the index. Neither `sync --source all` nor the menu bar selects these folders. Imports reject links and limit each input file to 32 MiB. Keep exports private and stable while importing. A successful scan covers the selected export only. Validation used synthetic data.
 
 ### Zoom, Teams and Otter
 

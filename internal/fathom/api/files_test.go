@@ -61,6 +61,7 @@ func TestDownloadRejectsBadResponses(t *testing.T) {
 		{"wrong record", `{"download_id":"dl_ok","recording_id":99,"status":"completed"}`, 202, material.Invalid},
 		{"invalid id", `{"download_id":"../../secret","recording_id":42,"status":"processing"}`, 202, material.Invalid},
 		{"failed", `{"download_id":"dl_ok","recording_id":42,"status":"failed"}`, 202, material.Failed},
+		{"no media", "{}", 422, material.Unavailable},
 		{"denied", `{}`, 403, material.DownloadDenied},
 		{"redirect", `{}`, 302, material.Failed},
 	} {

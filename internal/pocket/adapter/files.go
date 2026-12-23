@@ -44,7 +44,7 @@ func (a Adapter) SyncFiles(ctx context.Context) (material.Report, error) {
 			sink.ListingFailed()
 			return err
 		}
-		for _, meeting := range meetings {
+		return material.VisitRecordings(sink, meetings, func(m api.MeetingForSync) string { return m.Summary.ID }, func(meeting api.MeetingForSync) error {
 			id := meeting.Summary.ID
 			location, err := audio.AudioURL(ctx, id)
 			if err != nil {
@@ -59,19 +59,19 @@ func (a Adapter) SyncFiles(ctx context.Context) (material.Report, error) {
 				default:
 					sink.Skip(material.Failed)
 				}
-				continue
+				return nil
 			}
 			if location == "" {
 				sink.Skip(material.Unavailable)
-				continue
+				return nil
 			}
 			if a.FixtureDir != "" {
 				a.captureAudioFixture(sink, id)
-				continue
+				return nil
 			}
 			sink.Download(ctx, "pocket", id, "audio", &location)
-		}
-		return nil
+			return ctx.Err()
+		})
 	})
 }
 

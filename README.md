@@ -204,7 +204,7 @@ To capture files before backing up, append any of these options to the `run` or 
 --openwhispr-dir "$HOME/meeting-files/openwhispr" --krisp-dir "$HOME/meeting-files/krisp" --granola-dir "$HOME/meeting-files/granola" --cloud pocket --cloud fathom
 ```
 
-With capture enabled the generated agent runs at load and every 24 hours. Each scan requests files again and records an attempt even when the bytes are unchanged. Plan for bandwidth and snapshot growth. Each source gets up to two hours. An empty folder, a partial scan or an inaccessible source makes the job fail visibly. The remaining sources and the backup still run. Inspect `meetcrawl status --coverage` and rerun after fixing the cause. The scheduler needs access to the selected folders and configured credentials for each requested cloud source.
+With capture enabled the generated agent runs at load and every 24 hours. Each scan requests files again and records an attempt even when the bytes are unchanged. Plan for bandwidth and snapshot growth. Each source gets up to two hours. After interruption, Pocket and Fathom start after the last attempted recording in the new listing and wrap around. They restart at the beginning if the recording disappeared. An empty folder, a partial scan or an inaccessible source makes the job fail visibly. The remaining sources and the backup still run. Inspect `meetcrawl status --coverage` and rerun after fixing the cause. The scheduler needs access to the selected folders and configured credentials for each requested cloud source.
 
 Check the last exit status. Stop with `launchctl bootout "gui/$(id -u)" "$agent"`
 and move the plist out of LaunchAgents. On Linux, run the same single check hourly

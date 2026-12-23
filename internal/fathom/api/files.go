@@ -42,7 +42,7 @@ func (c *LiveClient) CaptureRecordings(ctx context.Context, sink *material.Captu
 		sink.ListingFailed()
 		return errors.New("fathom listing failed")
 	}
-	for _, row := range rows {
+	return material.VisitRecordings(sink, rows, func(m MeetingSummary) string { return strconv.FormatInt(m.RecordingID, 10) }, func(row MeetingSummary) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -52,16 +52,16 @@ func (c *LiveClient) CaptureRecordings(ctx context.Context, sink *material.Captu
 		status, reason := c.download(ctx, row.RecordingID)
 		if reason != "" {
 			sink.Skip(reason)
-			continue
+			return nil
 		}
 		file, asset, reason := selectFile(status)
 		if reason != "" {
 			sink.Skip(reason)
-			continue
+			return nil
 		}
 		c.captureFile(ctx, sink, row.RecordingID, asset, *file)
-	}
-	return ctx.Err()
+		return ctx.Err()
+	})
 }
 
 func (c *LiveClient) captureFile(ctx context.Context, sink *material.Capture, id int64, asset string, file downloadFile) {
@@ -94,7 +94,7 @@ func (c *LiveClient) download(ctx context.Context, recordingID int64) (downloadS
 	if err := c.postDownload(ctx, path, &status); err != nil {
 		return status, downloadReason(err)
 	}
-	for attempt := 0; attempt < 30; attempt++ {
+	for attempt := 0; ; attempt++ {
 		if status.RecordingID != recordingID || !validDownloadID(status.ID) {
 			return status, material.Invalid
 		}
@@ -104,6 +104,9 @@ func (c *LiveClient) download(ctx context.Context, recordingID int64) (downloadS
 		case "failed", "expired":
 			return status, material.Failed
 		case "processing":
+			if attempt == 30 {
+				return status, material.Failed
+			}
 			if err := wait(ctx, 2*time.Second); err != nil {
 				return status, material.Failed
 			}
@@ -119,7 +122,6 @@ func (c *LiveClient) download(ctx context.Context, recordingID int64) (downloadS
 			return status, material.Invalid
 		}
 	}
-	return status, material.Failed
 }
 
 func validDownloadID(id string) bool {
@@ -134,7 +136,12 @@ func validDownloadID(id string) bool {
 	return true
 }
 
+var errNoMedia = errors.New("fathom recording has no downloadable media")
+
 func downloadReason(err error) material.Reason {
+	if errors.Is(err, errNoMedia) {
+		return material.Unavailable
+	}
 	var auth *AuthError
 	if errors.As(err, &auth) && auth.Status == http.StatusForbidden {
 		return material.DownloadDenied
@@ -168,6 +175,9 @@ func (c *LiveClient) postDownload(ctx context.Context, path string, out *downloa
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized {
 		return &AuthError{Status: resp.StatusCode}
+	}
+	if resp.StatusCode == http.StatusUnprocessableEntity {
+		return errNoMedia
 	}
 	if resp.StatusCode != http.StatusAccepted {
 		return errors.New("fathom download request rejected")

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -32,9 +33,11 @@ func runRecovery(ctx context.Context, w io.Writer, g GlobalFlags, cmd string, ar
 	}
 	var interval time.Duration
 	var maximum int
+	var replica string
 	if cmd == "backup" {
 		fs.DurationVar(&interval, "if-due", 0, "back up changed databases or when this interval passes")
 		fs.IntVar(&maximum, "max-snapshots", 0, "stop at this many snapshots without deleting any")
+		fs.StringVar(&replica, "replica-dir", "", "replicate encrypted snapshots to an existing private directory")
 	}
 	var id string
 	if cmd == "verify" || cmd == "restore" {
@@ -50,6 +53,9 @@ func runRecovery(ctx context.Context, w io.Writer, g GlobalFlags, cmd string, ar
 		invalid := false
 		fs.Visit(func(f *flag.Flag) {
 			if f.Name == "if-due" && interval <= 0 || f.Name == "max-snapshots" && maximum <= 0 {
+				invalid = true
+			}
+			if f.Name == "replica-dir" && replica == "" {
 				invalid = true
 			}
 		})
@@ -70,6 +76,11 @@ func runRecovery(ctx context.Context, w io.Writer, g GlobalFlags, cmd string, ar
 		}
 		return nil
 	}
+	if replica != "" {
+		if err := recovery.ValidateReplicaPaths(*repo, replica, key); err != nil {
+			return err
+		}
+	}
 	if cmd == "backup" && interval == 0 && maximum == 0 {
 		id, err = recovery.Create(ctx, c, *repo, key)
 	} else if cmd == "backup" {
@@ -80,6 +91,16 @@ func runRecovery(ctx context.Context, w io.Writer, g GlobalFlags, cmd string, ar
 		}
 	} else {
 		id, err = recovery.Recover(ctx, *repo, id, key, path, cmd == "restore")
+	}
+	if replica != "" {
+		replicaErr := recovery.Replicate(ctx, *repo, replica, key)
+		if replicaErr != nil {
+			replicaErr = fmt.Errorf("replication incomplete: %w", replicaErr)
+		}
+		err = errors.Join(err, replicaErr)
+		if err != nil && id != "" {
+			return fmt.Errorf("local snapshot %s: %w", id, err)
+		}
 	}
 	if err != nil {
 		return err

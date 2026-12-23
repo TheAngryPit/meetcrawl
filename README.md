@@ -161,6 +161,45 @@ Run sync again after upgrading to capture material that is still available. Earl
 
 Provider accounts, OAuth files, external attachment links’ targets, source application databases and unsynced material are outside the backup. Use only trusted backups and protect both live databases and original documents as private data.
 
+### Scheduled backups to a mounted volume
+
+Create and verify the first backup manually. Keep a separate copy of the recovery key.
+Create a dedicated directory with mode 0700 on the mounted external volume. Use a
+trusted volume with POSIX permissions and locking. The destination must already
+exist. A missing mount must leave the directory absent. A second folder on the
+same disk gives no protection against disk loss.
+
+From a stable checkout, run one check as the archive owner with the default configuration.
+
+```sh
+python3 contrib/backup/schedule.py run --binary /absolute/path/meetcrawl --replica-dir "/Volumes/Backup/meetcrawl"
+```
+
+On macOS, generate a LaunchAgent and review it before loading it. Use a new plist path.
+The agent runs at login and hourly while logged in. Use absolute paths and keep
+the script, Python interpreter and binary in place.
+
+```sh
+agent="$HOME/Library/LaunchAgents/io.meetcrawl.backup.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+( set -C; python3 contrib/backup/schedule.py plist --binary /absolute/path/meetcrawl --replica-dir "/Volumes/Backup/meetcrawl" > "$agent" )
+plutil -lint "$agent"
+launchctl bootstrap "gui/$(id -u)" "$agent"
+launchctl print "gui/$(id -u)/io.meetcrawl.backup"
+```
+
+Check the last exit status. Stop with `launchctl bootout "gui/$(id -u)" "$agent"`
+and move the plist out of LaunchAgents. On Linux, run the same single check hourly
+from the owner's scheduler with absolute paths and the same HOME.
+
+Each check requests a local backup on change or after 24 hours, with a default
+limit of 30 snapshots. Adjust with `--max-snapshots N`. The binary's
+`backup --replica-dir DIR` verifies and copies encrypted snapshots, including
+pending snapshots on an idle check. A disconnected destination returns a failure
+and leaves local backups available. Nothing prunes old copies or replaces conflicting
+files. Verification costs grow with retained data. Test recovery from the mounted
+directory using `backup verify --repo DIR --key FILE` and restore in a fresh home.
+
 ## Rescheduled recurring meetings
 
 When Calendar supplies `originalStartTime`, meetcrawl keeps the occurrence ID across schedule changes and stores the updated start separately. On the first rebuild with this field, affected meetings get new IDs. Review them with `meetcrawl search` before updating `[mcp] restricted_allowlist`. Changes to a restricted occurrence’s recordings, revisions or indexed source metadata also require approval of the new ID.

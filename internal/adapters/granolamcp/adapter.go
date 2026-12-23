@@ -40,7 +40,7 @@ func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
 			return fail(reader.ErrUnavailable)
 		}
 		if errors.Is(err, reader.ErrQuota) {
-			return fail(reader.ErrQuota)
+			return fail(err)
 		}
 		return fail(errors.New("granola MCP read failed"))
 	}

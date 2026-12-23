@@ -99,10 +99,17 @@ func mcporter(config string) caller {
 		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "mcporter", "call", "granola."+tool, "--config", config, "--no-oauth", "--timeout", "40000", "--output", "json", "--args", string(payload))
-		var stdout limitedBuffer
+		var stdout, stderr limitedBuffer
+		cmd.Stderr = &stderr
 		cmd.Stdout = &stdout
 		cmd.WaitDelay = 2 * time.Second
 		if err := cmd.Run(); err != nil || stdout.exceeded {
+			if e := quotaError(stderr.data.Bytes()); e != nil {
+				return e
+			}
+			if e := quotaError(stdout.data.Bytes()); e != nil {
+				return e
+			}
 			return ErrUnavailable
 		}
 		return decode(stdout.data.Bytes(), out)
@@ -123,6 +130,35 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return b.data.Write(p)
 }
 
+func quotaError(raw []byte) error {
+	for range 2 {
+		var e struct {
+			Code  string          `json:"code"`
+			Type  string          `json:"type"`
+			After int             `json:"retry_after_seconds"`
+			Retry int             `json:"retry_after"`
+			Error json.RawMessage `json:"error"`
+		}
+		if json.Unmarshal(raw, &e) != nil {
+			return nil
+		}
+		if e.Code == "rate_limit" || e.Type == "rate_limit" || string(e.Error) == `"rate_limit"` {
+			if e.After == 0 {
+				e.After = e.Retry
+			}
+			if e.After > 0 && e.After <= 86400 {
+				return fmt.Errorf("%w (retry in %d seconds)", ErrQuota, e.After)
+			}
+			return ErrQuota
+		}
+		if len(e.Error) == 0 || e.Error[0] != '{' {
+			break
+		}
+		raw = e.Error
+	}
+	return nil
+}
+
 func decode(raw []byte, out any) error {
 	if !utf8.Valid(raw) {
 		return ErrIncomplete
@@ -135,11 +171,15 @@ func decode(raw []byte, out any) error {
 			Text string `json:"text"`
 		} `json:"content"`
 	}
+	raw = bytes.TrimSpace(raw)
+	if bytes.HasPrefix(raw, []byte("<")) {
+		return decodeTagged(raw, out)
+	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return ErrIncomplete
 	}
-	if envelope.IsError {
-		return ErrIncomplete
+	if e := quotaError(raw); e != nil {
+		return e
 	}
 	if len(envelope.Structured) > 0 && string(envelope.Structured) != "null" {
 		raw = envelope.Structured
@@ -149,6 +189,16 @@ func decode(raw []byte, out any) error {
 		}
 		raw = []byte(envelope.Content[0].Text)
 	}
+	if e := quotaError(raw); e != nil {
+		return e
+	}
+	if envelope.IsError {
+		return ErrIncomplete
+	}
+	raw = bytes.TrimSpace(raw)
+	if bytes.HasPrefix(raw, []byte("<")) {
+		return decodeTagged(raw, out)
+	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return ErrIncomplete
 	}
@@ -156,7 +206,9 @@ func decode(raw []byte, out any) error {
 }
 
 type listing struct {
-	Meetings []struct {
+	Email     string `json:"connected_user_email"`
+	Workspace string `json:"workspace_name"`
+	Meetings  []struct {
 		ID        string `json:"id"`
 		Duplicate struct {
 			OtherIDs []string `json:"other_ids"`
@@ -166,6 +218,7 @@ type listing struct {
 	Status string `json:"completion_status"`
 }
 type detail struct {
+	Email    string `json:"connected_user_email"`
 	Meetings []struct {
 		ID      string          `json:"id"`
 		Title   string          `json:"title"`
@@ -217,6 +270,7 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 	if err != nil {
 		return nil, err
 	}
+	workspace := ""
 	ids := map[string]bool{}
 	cursors := map[string]bool{}
 	args := map[string]any{"from_date": now.Add(-30 * 24 * time.Hour).Format(time.RFC3339), "to_date": now.Format(time.RFC3339), "limit": 100}
@@ -236,6 +290,12 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 		var page listing
 		if err := call(ctx, "search_meetings", args, &page); err != nil {
 			return nil, err
+		}
+		if pages == 0 {
+			workspace = page.Workspace
+		}
+		if page.Workspace != workspace || (page.Email != "" && !strings.EqualFold(page.Email, email)) {
+			return nil, ErrIncomplete
 		}
 		if page.Meetings == nil || page.Status == "incomplete" || page.Status != "" && page.Status != "complete" {
 			return nil, ErrIncomplete
@@ -265,6 +325,9 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 		args["cursor"] = page.Cursor
 	}
 	scope := scopeID(email)
+	if workspace != "" {
+		scope = scopeID(email + "\x00" + workspace)
+	}
 	cached, err := p.load(scope)
 	if err != nil {
 		return nil, ErrUnavailable
@@ -324,7 +387,7 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 			requested[id] = true
 		}
 		observed := map[string]bool{}
-		if d.Meetings == nil {
+		if d.Meetings == nil || (d.Email != "" && !strings.EqualFold(d.Email, email)) {
 			return nil, ErrIncomplete
 		}
 		for _, m := range d.Meetings {

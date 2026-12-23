@@ -118,6 +118,9 @@ func TestMCPorterCachedOAuthSynthetic(t *testing.T) {
 		var req struct {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
@@ -132,9 +135,15 @@ func TestMCPorterCachedOAuthSynthetic(t *testing.T) {
 		case "initialize":
 			result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "synthetic", "version": "1"}}
 		case "tools/list":
-			result = map[string]any{"tools": []any{map[string]any{"name": "get_account_info", "inputSchema": map[string]any{"type": "object"}}}}
+			result = map[string]any{"tools": []any{map[string]any{"name": "get_meetings", "inputSchema": map[string]any{"type": "object"}}, map[string]any{"name": "get_account_info", "inputSchema": map[string]any{"type": "object"}}}}
 		case "tools/call":
-			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": `{"email":"synthetic@example.test"}`}}}
+			body := `{"email":"synthetic@example.test"}`
+			if req.Params.Name == "get_meetings" {
+				body = `<connected_user_email>synthetic@example.test</connected_user_email>
+Synthetic banner
+<meetings_data count="1"><meeting id="a" title="Fixture"><summary>Tagged &amp; safe</summary></meeting></meetings_data>`
+			}
+			result = map[string]any{"content": []any{map[string]any{"type": "text", "text": body}}}
 		default:
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32601, "message": "unsupported"}})
@@ -169,6 +178,11 @@ func TestMCPorterCachedOAuthSynthetic(t *testing.T) {
 	if err := mcporter(isolatedCfg)(ctx, "get_account_info", map[string]any{}, &got); err != nil || got.Email != "synthetic@example.test" {
 		t.Fatalf("call %v %+v", err, got)
 	}
+	var d detail
+	if err := mcporter(isolatedCfg)(ctx, "get_meetings", map[string]any{"meeting_ids": []string{"a"}}, &d); err != nil || len(d.Meetings) != 1 || string(d.Meetings[0].Summary) != `"Tagged \u0026 safe"` {
+		t.Fatalf("tagged response: %v %+v", err, d)
+	}
+
 }
 
 func TestRejectsIncompleteListings(t *testing.T) {
@@ -393,4 +407,24 @@ func TestDetailFailureKeepsCompletedBatch(t *testing.T) {
 func read(ctx context.Context, call caller, now time.Time) ([]Meeting, error) {
 	p := progressOps{func(string) (map[string]Meeting, error) { return map[string]Meeting{}, nil }, func(string, map[string]Meeting) error { return nil }, func(string) error { return nil }}
 	return collect(ctx, call, now, p)
+}
+
+func TestProviderQuotaAndIdentity(t *testing.T) {
+	var d detail
+	err := decode([]byte(`{"isError":true,"content":[{"type":"text","text":"{\"error\":\"rate_limit\",\"retry_after_seconds\":47,\"message\":\"sensitive\"}"}]}`), &d)
+	if !errors.Is(err, ErrQuota) || !strings.Contains(err.Error(), "47") || strings.Contains(err.Error(), "sensitive") {
+		t.Fatalf("quota without safe delay: %v", err)
+	}
+	for _, step := range []string{"search_meetings", "get_meetings"} {
+		fake := func(_ context.Context, tool string, _ any, out any) error {
+			email := "first@example.test"
+			if step == tool {
+				email = "other@example.test"
+			}
+			return decode([]byte(`{"email":"first@example.test","connected_user_email":"`+email+`","meetings":[{"id":"a","summary":"text"}],"completion_status":"complete"}`), out)
+		}
+		if _, err := read(t.Context(), fake, time.Now()); !errors.Is(err, ErrIncomplete) {
+			t.Fatalf("mixed identity at %s: %v", step, err)
+		}
+	}
 }

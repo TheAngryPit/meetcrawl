@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/TheAngryPit/meetcrawl/internal/material"
 )
@@ -25,6 +26,27 @@ type Store interface {
 }
 
 func Scan(ctx context.Context, dir string, cfg Paths, open func() (Store, error)) (material.Report, error) {
+	return scan(ctx, dir, cfg, open, false)
+}
+
+// ScanKrisp captures files in the selected directory and its meeting folders.
+func ScanKrisp(ctx context.Context, dir string, cfg Paths, open func() (Store, error)) (material.Report, error) {
+	return scan(ctx, dir, cfg, open, true)
+}
+
+type listedFile struct {
+	dir      *listedDir
+	entry    fs.DirEntry
+	identity string
+	text     bool
+}
+
+type listedDir struct {
+	name string
+	info os.FileInfo
+}
+
+func scan(ctx context.Context, dir string, cfg Paths, open func() (Store, error), krisp bool) (material.Report, error) {
 	if strings.TrimSpace(dir) == "" {
 		return material.Report{}, errors.New("file sync requires an explicit source directory without a fixture")
 	}
@@ -49,7 +71,54 @@ func Scan(ctx context.Context, dir string, cfg Paths, open func() (Store, error)
 	if err != nil {
 		return material.Report{}, errors.New("cannot list file source directory")
 	}
-	if err := checkFileArchive(cfg, sourceDir, opened, entries); err != nil {
+	files := make([]listedFile, 0, len(entries))
+	var dirs []listedDir
+	var allInfos []os.FileInfo
+	for _, entry := range entries {
+		name := entry.Name()
+		entryInfo, err := entry.Info()
+		if err != nil {
+			return material.Report{}, errors.New("cannot inspect source entry")
+		}
+		allInfos = append(allInfos, entryInfo)
+		if !krisp || !entry.IsDir() || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "\\\r\n") {
+			files = append(files, listedFile{nil, entry, name, krisp})
+			continue
+		}
+		before, err := root.Lstat(name)
+		if err != nil || !before.IsDir() {
+			return material.Report{}, errors.New("cannot inspect meeting directory")
+		}
+		child, err := root.OpenRoot(name)
+		if err != nil {
+			return material.Report{}, errors.New("cannot open meeting directory")
+		}
+		childInfo, err := child.Stat(".")
+		if err != nil || !sameDirectory(before, childInfo) {
+			child.Close()
+			return material.Report{}, errors.New("meeting directory changed while opening")
+		}
+		d := listedDir{name, before}
+		dirs = append(dirs, d)
+		children, err := fs.ReadDir(child.FS(), ".")
+		if err != nil {
+			child.Close()
+			return material.Report{}, errors.New("cannot list meeting directory")
+		}
+		for _, item := range children {
+			itemInfo, err := item.Info()
+			if err != nil {
+				child.Close()
+				return material.Report{}, errors.New("cannot inspect meeting file")
+			}
+			allInfos = append(allInfos, itemInfo)
+			files = append(files, listedFile{&d, item, filepath.Join(name, item.Name()), true})
+		}
+		if err := child.Close(); err != nil {
+			return material.Report{}, errors.New("cannot close meeting directory")
+		}
+	}
+	if err := checkFileArchive(cfg, sourceDir, opened, allInfos); err != nil {
 		return material.Report{}, err
 	}
 	current, err := os.Lstat(sourceDir)
@@ -65,19 +134,61 @@ func Scan(ctx context.Context, dir string, cfg Paths, open func() (Store, error)
 	}
 	defer store.Close()
 	return store.CaptureFiles(ctx, func(sink *material.Capture) error {
-		for _, entry := range entries {
+		for _, file := range files {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := captureLocalFile(root, entry, sink); err != nil {
+			sourceRoot := root
+			if file.dir != nil {
+				current, err := root.Lstat(file.dir.name)
+				if err != nil || !current.IsDir() || !sameDirectory(file.dir.info, current) {
+					sink.ListingFailed()
+					return errors.New("meeting directory changed during capture")
+				}
+				child, err := root.OpenRoot(file.dir.name)
+				if err != nil {
+					sink.ListingFailed()
+					return errors.New("cannot reopen meeting directory")
+				}
+				childInfo, err := child.Stat(".")
+				if err != nil || !sameDirectory(file.dir.info, childInfo) {
+					child.Close()
+					sink.ListingFailed()
+					return errors.New("meeting directory changed while reopening")
+				}
+				sourceRoot = child
+			}
+			err := captureLocalFile(sourceRoot, file.entry, file.identity, file.text, sink)
+			if file.dir != nil {
+				err = errors.Join(err, sourceRoot.Close())
+			}
+			if err != nil {
 				return err
+			}
+		}
+		for _, d := range dirs {
+			current, err := root.Lstat(d.name)
+			if err != nil || !current.IsDir() || !sameDirectory(d.info, current) {
+				sink.ListingFailed()
+				return errors.New("meeting directory changed during capture")
+			}
+		}
+		if krisp {
+			current, err := os.Lstat(sourceDir)
+			if err != nil || !sameDirectory(opened, current) {
+				sink.ListingFailed()
+				return errors.New("file source directory changed during capture")
 			}
 		}
 		return nil
 	})
 }
 
-func checkFileArchive(cfg Paths, sourceDir string, sourceInfo os.FileInfo, entries []fs.DirEntry) error {
+func sameDirectory(before, after os.FileInfo) bool {
+	return after.IsDir() && before.Mode() == after.Mode() && os.SameFile(before, after) && before.ModTime().Equal(after.ModTime())
+}
+
+func checkFileArchive(cfg Paths, sourceDir string, sourceInfo os.FileInfo, entries []os.FileInfo) error {
 	if strings.TrimSpace(cfg.DBPath) == "" || cfg.DBPath == ":memory:" || strings.HasPrefix(cfg.DBPath, "file:") {
 		return errors.New("file sync requires an archive filesystem path")
 	}
@@ -104,7 +215,7 @@ func checkFileArchive(cfg Paths, sourceDir string, sourceInfo os.FileInfo, entri
 		}
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			for _, entry := range entries {
-				if listed, err := entry.Info(); err == nil && os.SameFile(info, listed) {
+				if os.SameFile(info, entry) {
 					return errors.New("file source contains an archive file")
 				}
 			}
@@ -147,9 +258,14 @@ func directoryContains(dir os.FileInfo, path string) (bool, error) {
 	}
 }
 
-func captureLocalFile(root *os.Root, entry fs.DirEntry, sink *material.Capture) error {
+func captureLocalFile(root *os.Root, entry fs.DirEntry, identity string, allowText bool, sink *material.Capture) error {
 	name := entry.Name()
-	format, ok := localFormats[strings.ToLower(filepath.Ext(name))]
+	ext := strings.ToLower(filepath.Ext(name))
+	format, ok := localFormats[ext]
+	if allowText && (ext == ".md" || ext == ".txt") {
+		format = localFormat{"attachment", "text/plain"}
+		ok = true
+	}
 	if !ok || !entry.Type().IsRegular() || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "\\\r\n") {
 		sink.Skip(material.Unsupported)
 		return nil
@@ -188,6 +304,18 @@ func captureLocalFile(root *os.Root, entry fs.DirEntry, sink *material.Capture) 
 		}
 		return nil
 	}
+	if format.contentType == "text/plain" {
+		if info.Size() > 16<<20 {
+			sink.Skip(material.Invalid)
+			return nil
+		}
+		data, err := io.ReadAll(reader)
+		if err != nil || !reader.unchanged() || !utf8.Valid(data) || bytes.ContainsRune(data, 0) {
+			sink.Skip(material.Invalid)
+			return nil
+		}
+		return sink.Add(material.File{SourceID: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(filepath.ToSlash(identity)))), AssetID: "original", Revision: info.ModTime().UTC().Format(time.RFC3339Nano), Name: name, ContentType: format.contentType, Kind: format.kind, Size: info.Size()}, bytes.NewReader(data))
+	}
 	valid, err := format.matches(file, prefix[:n], info.Size())
 	if err != nil && !errors.Is(err, io.EOF) {
 		sink.Skip(material.Unavailable)
@@ -198,7 +326,7 @@ func captureLocalFile(root *os.Root, entry fs.DirEntry, sink *material.Capture) 
 		return nil
 	}
 	return sink.Add(material.File{
-		SourceID:    fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(name))),
+		SourceID:    fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(filepath.ToSlash(identity)))),
 		AssetID:     "original",
 		Revision:    info.ModTime().UTC().Format(time.RFC3339Nano),
 		Name:        name,

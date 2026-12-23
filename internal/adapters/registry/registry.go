@@ -38,9 +38,10 @@ func (n Name) String() string { return string(n) }
 
 // SyncOptions are per-invocation flags for meetcrawl sync.
 type SyncOptions struct {
-	SourceDB   string
-	FixtureDir string
-	SourceDir  string
+	IncludePrivate bool
+	SourceDB       string
+	FixtureDir     string
+	SourceDir      string
 }
 
 // Deps carries shared runtime dependencies for adapters.
@@ -190,6 +191,7 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "granola",
+		FileFixtures:     true,
 		FileDirectory:    true,
 		FileScope:        "recordings and attachments in the selected local directory only",
 		SupportsBackfill: true,
@@ -207,6 +209,7 @@ func init() {
 		NewAdapter: func(d Deps, o SyncOptions) source.Adapter {
 			cfg := d.Config.GranolaConfig()
 			return granola.Adapter{
+				IncludePrivate: o.IncludePrivate,
 				SourceDir:      o.SourceDir,
 				Config:         cfg,
 				FixtureDir:     o.FixtureDir,
@@ -268,8 +271,9 @@ func init() {
 	})
 	Register(Entry{
 		Name:             "krisp",
+		FileFixtures:     true,
 		FileDirectory:    true,
-		FileScope:        "recordings and attachments in the selected local directory only",
+		FileScope:        "Krisp local meeting folders",
 		SupportsBackfill: true,
 		Kind:             source.KindKrisp,
 		Scope:            "krisp SQLite archive",

@@ -135,7 +135,7 @@ func (c *LiveClient) getJSON(ctx context.Context, path string, out any) error {
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return &AuthError{Status: resp.StatusCode}
 	}
 	if resp.StatusCode == http.StatusNotFound {

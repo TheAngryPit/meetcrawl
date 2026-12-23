@@ -42,6 +42,7 @@ Commands:
              --files --source grain captures accessible Grain MP4 recordings
              --files --source gmeet captures MP4 files under configured Drive roots
              --files --source pocket or fathom downloads available recordings
+             --files --cloud downloads Krisp notes or Granola notes and images (Granola --include-private opts in to private notes)
              --files --source-dir DIR reads local files for export-file, openwhispr, krisp or granola
   index      Rebuild meetcrawl.db from registered source archives (optional --calendar-fixture or --reuse-calendar;
              per-source archive overrides: --openwhispr-db / --whispcrawl-db, --gmeet-db /
@@ -205,7 +206,7 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 	var sourceRaw string
 	var opts registry.SyncOptions
 	values := map[string]*string{"--source": &sourceRaw, "--source-dir": &opts.SourceDir, "--source-db": &opts.SourceDB, "--fixture": &opts.FixtureDir}
-	var files, backfill bool
+	var files, backfill, cloud bool
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--files", "--files=true":
@@ -213,6 +214,16 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 				return reportError(w, flags, fmt.Errorf("duplicate --files"))
 			}
 			files = true
+			continue
+		case "--cloud", "--include-private":
+			target := &cloud
+			if args[i] == "--include-private" {
+				target = &opts.IncludePrivate
+			}
+			if *target {
+				return reportError(w, flags, fmt.Errorf("duplicate %s", args[i]))
+			}
+			*target = true
 			continue
 		case "--backfill":
 			if backfill {
@@ -248,6 +259,16 @@ func (a App) runSync(ctx context.Context, w io.Writer, flags GlobalFlags, args [
 		}
 	}
 	entry, _ := registry.EntryFor(name)
+	dual := name == "krisp" || name == "granola"
+	if cloud && (!dual || !files || opts.SourceDir != "" || opts.FixtureDir != "") {
+		return reportError(w, flags, fmt.Errorf("--cloud requires Krisp or Granola --files without local inputs"))
+	}
+	if opts.IncludePrivate && (name != "granola" || !files || !(cloud || opts.FixtureDir != "")) {
+		return reportError(w, flags, fmt.Errorf("--include-private requires Granola file downloads"))
+	}
+	if files && dual && !cloud && opts.FixtureDir == "" && opts.SourceDir == "" {
+		return reportError(w, flags, fmt.Errorf("choose --cloud or --source-dir DIR for file sync"))
+	}
 	if opts.SourceDB != "" && name != "openwhispr" || opts.SourceDir != "" && name != "export-file" && !(files && entry.FileDirectory) {
 		return reportError(w, flags, fmt.Errorf("local source path does not apply to this adapter"))
 	}

@@ -66,6 +66,12 @@ def check(root):
     agent = plistlib.loads(subprocess.check_output([
         sys.executable, script, "plist", "--binary", Path(sys.argv[1]).resolve(),
         "--replica-dir", replica, *options], env=env))
+    both = plistlib.loads(subprocess.check_output([
+        sys.executable, script, "plist", "--binary", Path(sys.argv[1]).resolve(),
+        "--replica-dir", replica, *options, "--cloud", "granola", "--cloud", "krisp",
+        "--granola-private"], env=env))["ProgramArguments"]
+    assert both.count("--cloud") == 2 and "--granola-private" in both
+    assert "--krisp-dir" in both and "--granola-dir" in both
     assert agent["StartInterval"] == 86400
     tick(agent, fail=True)
     partial = root / "partial"

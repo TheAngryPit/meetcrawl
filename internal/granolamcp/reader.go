@@ -293,7 +293,7 @@ func scopeID(email string) string {
 }
 func meetingID(email, id string) string {
 	hash := sha256.Sum256([]byte(email + "\x00" + id))
-	return fmt.Sprintf("mcp:%x", hash)
+	return fmt.Sprintf("mcp:%s:%x", scopeID(email), hash)
 }
 func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]Meeting, error) {
 	email, err := accountEmail(ctx, call)
@@ -386,9 +386,21 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 		valid[meetingID(email, id)] = true
 	}
 	sort.Strings(sorted)
+	orphaned := map[string]Meeting{}
 	for id, m := range cached {
-		if !valid[id] || m.ID != id {
+		if m.ID != id {
+			return nil, ErrIncomplete
+		}
+		if !valid[id] {
+			if strings.TrimSpace(m.Summary) != "" {
+				orphaned[id] = m
+			}
 			delete(cached, id)
+		}
+	}
+	if len(orphaned) > 0 {
+		if err := saveUnlisted(scope, orphaned); err != nil {
+			return nil, ErrUnavailable
 		}
 	}
 	remaining := make([]string, 0, len(sorted))

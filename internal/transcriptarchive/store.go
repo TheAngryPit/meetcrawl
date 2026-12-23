@@ -3,6 +3,8 @@ package archive
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/TheAngryPit/meetcrawl/internal/history"
@@ -61,7 +63,26 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) ReplaceArtifacts(ctx context.Context, artifacts []StoredArtifact, counts source.CaptureCounts, crawlerVersion string, finishedAt time.Time) error {
+	return s.ReplaceScopedArtifacts(ctx, artifacts, counts, crawlerVersion, finishedAt, "")
+}
+
+func (s *Store) ReplaceScopedArtifacts(ctx context.Context, artifacts []StoredArtifact, counts source.CaptureCounts, crawlerVersion string, finishedAt time.Time, prefix string) error {
 	return s.inner.WithTx(ctx, func(tx *sql.Tx) error {
+		if prefix != "" {
+			mismatch := errors.New("source account changed; use a separate archive")
+			for _, row := range artifacts {
+				if !strings.HasPrefix(row.Artifact.Identity.SourceID, prefix) {
+					return mismatch
+				}
+			}
+			var mixed bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM artifacts WHERE instr(source_id,?) != 1)", prefix).Scan(&mixed); err != nil {
+				return err
+			}
+			if mixed {
+				return mismatch
+			}
+		}
 		return history.ReplaceTranscriptArtifacts(ctx, tx, artifacts, counts, crawlerVersion, finishedAt)
 	})
 }

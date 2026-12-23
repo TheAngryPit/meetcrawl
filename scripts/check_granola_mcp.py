@@ -19,7 +19,7 @@ mode = Path(__file__).with_name("mode").read_text()
 if mode == "expired":
     sys.exit("syntheticfailuresecret")
 if tool == "granola.get_account_info":
-    reply = dict(email="synthetic@example.test")
+    reply = dict(email="second@example.test" if mode == "other" else "synthetic@example.test")
 elif tool == "granola.search_meetings":
     assert "from_date" in args and "to_date" in args
     if mode == "large":
@@ -85,7 +85,7 @@ def check(root):
     run("index")
     assert run("search", "Granolasynth")["hits"]
     before = run("status", "--coverage")
-    for failure in ("missing", "partial", "expired"):
+    for failure in ("other", "missing", "partial", "expired"):
         mode.write_text(failure)
         run(*sync, fail=True)
         assert run("status", "--coverage") == before
@@ -133,6 +133,8 @@ def check(root):
         assert proc.wait(timeout=10) == 0
     assert not reply["result"]["structuredContent"]["hits"]
     env["GRANOLA_MCP_CONFIG"] = str(config)
+    mode.write_text("other")
+    run(*sync, fail=True)
     mode.write_text("large")
     before = run("status", "--coverage")
     run(*sync, fail=True)

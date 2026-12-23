@@ -497,3 +497,31 @@ func TestFullyOmittedBatchShrinks(t *testing.T) {
 		}
 	}
 }
+
+func TestUnlistedProgressIsPreservedOutsideArchive(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	email := "synthetic@example.test"
+	scope := scopeID(email)
+	id := meetingID(email, "expired")
+	if err := saveProgress(scope, map[string]Meeting{id: {ID: id, Summary: "aged out"}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := collect(t.Context(), stub(t, "ok"), time.Now(), progressOps{loadProgress, saveProgress})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows=%v err=%v", rows, err)
+	}
+	path, err := progressPath(scope, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(filepath.Dir(path), "unlisted-*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("missing unlisted record: %v", err)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil || !strings.Contains(string(data), "aged out") {
+		t.Fatal("lost prior summary")
+	}
+}

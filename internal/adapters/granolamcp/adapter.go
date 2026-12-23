@@ -118,7 +118,11 @@ func (a Adapter) store(ctx context.Context, meetings []reader.Meeting) (source.S
 	if version == "" {
 		version = "granola-mcp-dev"
 	}
-	if err = store.ReplaceArtifacts(ctx, rows, counts, version, time.Now()); err != nil {
+	prefix := meetings[0].ID[:strings.LastIndex(meetings[0].ID, ":")+1]
+	if !strings.HasPrefix(prefix, "mcp:") {
+		return fail(errors.New("invalid MCP archive identity"))
+	}
+	if err = store.ReplaceScopedArtifacts(ctx, rows, counts, version, time.Now(), prefix); err != nil {
 		return fail(err)
 	}
 	out.Detail = source.SkippedDetail(counts.Empty, "meetings")

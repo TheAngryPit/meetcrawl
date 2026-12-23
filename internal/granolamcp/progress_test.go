@@ -12,7 +12,7 @@ func TestResumeCacheIsPrivateAccountScopedAndChecked(t *testing.T) {
 		t.Setenv(key, home)
 	}
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	id := "mcp:" + b
+	id := "mcp:" + a + ":" + b
 	if err := saveProgress(a, map[string]Meeting{id: {ID: id, Summary: "synthetic"}}); err != nil {
 		t.Fatal(err)
 	}

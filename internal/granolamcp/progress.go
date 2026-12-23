@@ -57,7 +57,8 @@ func progressDigest(scope string, rows map[string]Meeting) (string, error) {
 		return "", errProgress
 	}
 	for id, m := range rows {
-		if id != m.ID || !strings.HasPrefix(id, "mcp:") || !validDigest(strings.TrimPrefix(id, "mcp:")) {
+		parts := strings.Split(id, ":")
+		if id != m.ID || len(parts) != 3 || parts[0] != "mcp" || !validDigest(parts[1]) || !validDigest(parts[2]) {
 			return "", errProgress
 		}
 	}
@@ -106,6 +107,14 @@ func loadProgress(scope string) (map[string]Meeting, error) {
 }
 
 func saveProgress(scope string, rows map[string]Meeting) error {
+	return writeProgress(scope, rows, false)
+}
+
+func saveUnlisted(scope string, rows map[string]Meeting) error {
+	return writeProgress(scope, rows, true)
+}
+
+func writeProgress(scope string, rows map[string]Meeting, unlisted bool) error {
 	path, err := progressPath(scope, true)
 	if err != nil {
 		return err
@@ -113,6 +122,9 @@ func saveProgress(scope string, rows map[string]Meeting) error {
 	digest, err := progressDigest(scope, rows)
 	if err != nil {
 		return err
+	}
+	if unlisted {
+		path = filepath.Join(filepath.Dir(path), "unlisted-"+digest+".json")
 	}
 	raw, err := json.Marshal(savedProgress{scope, rows, digest})
 	if err != nil || len(raw) > maxProgressBytes {

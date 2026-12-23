@@ -59,6 +59,10 @@ def main():
                 parser.error("mcporter and node must be on an absolute PATH")
             dirs = [str(Path(path).parent) for path in tools]
             extra["EnvironmentVariables"] = {"PATH": os.pathsep.join([*dirs, "/usr/bin", "/bin"])}
+            if os.environ.get("XDG_DATA_HOME"):
+                if not Path(os.environ["XDG_DATA_HOME"]).is_absolute():
+                    parser.error("XDG_DATA_HOME must be absolute")
+                extra["EnvironmentVariables"]["XDG_DATA_HOME"] = os.environ["XDG_DATA_HOME"]
         plistlib.dump({
             **extra,
             "Label": "io.meetcrawl.backup",

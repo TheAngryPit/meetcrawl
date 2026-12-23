@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -58,6 +59,8 @@ func taggedEscapedAmpersands(s string) string {
 	return b.String()
 }
 
+var attendeeAddress = regexp.MustCompile(`<([^<>@[:space:]]+@[^<>@[:space:]]+)>`)
+
 func decodeTagged(raw []byte, out any) error {
 	if len(raw) > 8<<20 || !utf8.Valid(raw) {
 		return ErrIncomplete
@@ -67,7 +70,7 @@ func decodeTagged(raw []byte, out any) error {
 	if !isListing && !isDetail {
 		return ErrIncomplete
 	}
-	decoder := xml.NewDecoder(strings.NewReader("<root>" + taggedEscapedAmpersands(string(raw)) + "</root>"))
+	decoder := xml.NewDecoder(strings.NewReader("<root>" + taggedEscapedAmpersands(attendeeAddress.ReplaceAllString(string(raw), "&lt;$1&gt;")) + "</root>"))
 	decoder.Entity = xml.HTMLEntity
 	var stack []string
 	var email strings.Builder
@@ -227,14 +230,14 @@ func decodeTagged(raw []byte, out any) error {
 			return ErrIncomplete
 		}
 		status := page["completion_status"]
-		if status == "incomplete" {
-			return ErrIncomplete
-		}
+
 		cursor := page["next_cursor"]
-		if more == "true" && strings.TrimSpace(cursor) == "" || more == "false" && cursor != "" {
+		if status == "incomplete" {
+			result["completion_status"] = "incomplete"
+		} else if more == "true" && strings.TrimSpace(cursor) == "" || more == "false" && cursor != "" {
 			return ErrIncomplete
 		}
-		if more == "false" {
+		if status != "incomplete" && more == "false" {
 			if status != "exhausted" {
 				return ErrIncomplete
 			}

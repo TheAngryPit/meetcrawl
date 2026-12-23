@@ -111,7 +111,18 @@ func validateConfig(path string) error {
 }
 
 func mcporter(config string) caller {
+	next := map[string]time.Time{}
 	return func(ctx context.Context, tool string, args, out any) error {
+		if tool == "get_account_info" || tool == "search_meetings" {
+			if delay := time.Until(next[tool]); delay > 0 {
+				select {
+				case <-ctx.Done():
+					return ErrUnavailable
+				case <-time.After(delay):
+				}
+			}
+			next[tool] = time.Now().Add(500 * time.Millisecond)
+		}
 		payload, err := json.Marshal(args)
 		if err != nil {
 			return ErrIncomplete
@@ -290,58 +301,72 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 		return nil, err
 	}
 	workspace := ""
+	started := false
 	ids := map[string]bool{}
-	cursors := map[string]bool{}
-	args := map[string]any{"from_date": now.Add(-30 * 24 * time.Hour).Format(time.RFC3339), "to_date": now.Format(time.RFC3339), "limit": 100}
-	for pages := 0; ; pages++ {
-		if pages >= 10000 {
-			return nil, ErrIncomplete
-		}
-		if pages > 0 {
-			timer := time.NewTimer(500 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil, ErrUnavailable
-			case <-timer.C:
+	var scan func(time.Time, time.Time) error
+	scan = func(from, to time.Time) error {
+		windowIDs := map[string]bool{}
+		cursors := map[string]bool{}
+		args := map[string]any{"from_date": from.Format(time.RFC3339), "to_date": to.Format(time.RFC3339), "limit": 100}
+		for pages := 0; ; pages++ {
+			if pages >= 10000 {
+				return ErrIncomplete
 			}
-		}
-		var page listing
-		if err := call(ctx, "search_meetings", args, &page); err != nil {
-			return nil, err
-		}
-		if pages == 0 {
-			workspace = page.Workspace
-		}
-		if page.Workspace != workspace || (page.Email != "" && !strings.EqualFold(page.Email, email)) {
-			return nil, ErrIncomplete
-		}
-		if page.Meetings == nil || page.Status == "incomplete" || page.Status != "" && page.Status != "complete" {
-			return nil, ErrIncomplete
-		}
-		for _, m := range page.Meetings {
-			if !validID(m.ID) {
-				return nil, ErrIncomplete
+			var page listing
+			if err := call(ctx, "search_meetings", args, &page); err != nil {
+				return err
 			}
-			ids[m.ID] = true
-			for _, id := range m.Duplicate.OtherIDs {
-				if !validID(id) {
-					return nil, ErrIncomplete
+			if !started {
+				started = true
+				workspace = page.Workspace
+			}
+			if page.Workspace != workspace || (page.Email != "" && !strings.EqualFold(page.Email, email)) {
+				return ErrIncomplete
+			}
+			if page.Status == "incomplete" {
+				if to.Sub(from) <= 24*time.Hour {
+					return ErrIncomplete
 				}
-				ids[id] = true
+				mid := from.Add(to.Sub(from) / 2).Truncate(time.Second)
+				if err := scan(from, mid); err != nil {
+					return err
+				}
+				return scan(mid, to)
 			}
-		}
-		if page.Cursor == "" {
-			if page.Status != "complete" {
-				return nil, ErrIncomplete
+			if page.Meetings == nil || page.Status != "" && page.Status != "complete" {
+				return ErrIncomplete
 			}
-			break
+			for _, m := range page.Meetings {
+				if !validID(m.ID) {
+					return ErrIncomplete
+				}
+				windowIDs[m.ID] = true
+				for _, id := range m.Duplicate.OtherIDs {
+					if !validID(id) {
+						return ErrIncomplete
+					}
+					windowIDs[id] = true
+				}
+			}
+			if page.Cursor == "" {
+				if page.Status != "complete" {
+					return ErrIncomplete
+				}
+				break
+			}
+			if cursors[page.Cursor] {
+				return ErrIncomplete
+			}
+			cursors[page.Cursor] = true
+			args["cursor"] = page.Cursor
 		}
-		if cursors[page.Cursor] {
-			return nil, ErrIncomplete
+		for id := range windowIDs {
+			ids[id] = true
 		}
-		cursors[page.Cursor] = true
-		args["cursor"] = page.Cursor
+		return nil
+	}
+	if err := scan(now.Add(-30*24*time.Hour), now); err != nil {
+		return nil, err
 	}
 	scope := scopeID(email)
 	if workspace != "" {

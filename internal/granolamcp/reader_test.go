@@ -444,3 +444,29 @@ func TestProviderQuotaAndIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestNarrowIncompleteWindow(t *testing.T) {
+	base := stub(t, "ok")
+	calls := 0
+	var boundary string
+	fake := func(ctx context.Context, tool string, args, out any) error {
+		if tool != "search_meetings" {
+			return base(ctx, tool, args, out)
+		}
+		calls++
+		a := args.(map[string]any)
+		if calls == 1 {
+			return decode([]byte(strings.Replace(listSample, "exhausted", "incomplete", 1)), out)
+		}
+		if calls == 2 {
+			boundary = a["to_date"].(string)
+		} else if a["from_date"] != boundary {
+			t.Fatal("gap at split")
+		}
+		return decode([]byte(`{"workspace_name":"Synthetic","meetings":[{"id":"shared"}],"completion_status":"complete"}`), out)
+	}
+	rows, err := read(t.Context(), fake, time.Now())
+	if err != nil || len(rows) != 1 || calls != 3 {
+		t.Fatalf("rows=%d calls=%d err=%v", len(rows), calls, err)
+	}
+}

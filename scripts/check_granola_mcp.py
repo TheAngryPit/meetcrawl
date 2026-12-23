@@ -94,8 +94,10 @@ def check(root):
     script = Path(__file__).resolve().parents[1] / "contrib/backup/schedule.py"
     replica = root / "replica"
     replica.mkdir(mode=0o700)
+    env["XDG_DATA_HOME"] = str(home / "data")
     job = plistlib.loads(subprocess.check_output([sys.executable, script, "plist", "--binary", binary,
                         "--granola-mcp-config", config, "--replica-dir", replica], env=env))
+    assert job["EnvironmentVariables"]["XDG_DATA_HOME"] == env.pop("XDG_DATA_HOME")
     assert job["StartInterval"] == 86400
     run("backup")
     tick = subprocess.run(job["ProgramArguments"], env=dict(env, **job["EnvironmentVariables"]), check=False,

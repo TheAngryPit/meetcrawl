@@ -18,7 +18,7 @@ import (
 
 type Adapter struct {
 	DBPath, CrawlerVersion string
-	read                   func(context.Context) ([]reader.Meeting, error)
+	run                    func(context.Context, func([]reader.Meeting) error) error
 }
 
 func (Adapter) Kind() source.Kind { return source.KindGranolaMCP }
@@ -34,12 +34,8 @@ func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
 		return writeErr
 	}
 	var err error
-	if a.read != nil {
-		var rows []reader.Meeting
-		rows, err = a.read(ctx)
-		if err == nil {
-			err = persist(rows)
-		}
+	if a.run != nil {
+		err = a.run(ctx, persist)
 	} else {
 		err = reader.Read(ctx, persist)
 	}
@@ -47,14 +43,37 @@ func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
 		return out, writeErr
 	}
 	if err != nil {
+		if warnings, ok := err.(*reader.Warnings); ok && out.Code == source.OutcomeOK && (warnings.Cleanup || warnings.Unlisted) {
+			parts := []string{}
+			if out.Detail != "" {
+				parts = append(parts, out.Detail)
+			}
+			if warnings.Cleanup {
+				parts = append(parts, reader.ErrCleanup.Error())
+			}
+			if warnings.Unlisted {
+				parts = append(parts, reader.ErrUnlisted.Error())
+			}
+			out.Detail = strings.Join(parts, "; ")
+			return out, nil
+		}
 		if errors.Is(err, reader.ErrIncomplete) {
 			return source.SyncOutcome{Code: source.OutcomeUnsupportedSchema, Detail: reader.ErrIncomplete.Error()}, reader.ErrIncomplete
 		}
 		if errors.Is(err, reader.ErrUnavailable) {
 			return fail(reader.ErrUnavailable)
 		}
+		for _, safe := range []error{reader.ErrConfigPath, reader.ErrConfigInvalid, reader.ErrMissingClient} {
+			if errors.Is(err, safe) {
+				return fail(safe)
+			}
+		}
 		if errors.Is(err, reader.ErrQuota) {
-			return fail(err)
+			var quota *reader.QuotaError
+			if errors.As(err, &quota) && quota != nil {
+				return fail(&reader.QuotaError{RetryAfter: quota.RetryAfter})
+			}
+			return fail(reader.ErrQuota)
 		}
 		return fail(errors.New("granola MCP read failed"))
 	}

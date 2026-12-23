@@ -21,7 +21,12 @@ func TestCaptureRetainsOriginalsAndRejectsFailedScans(t *testing.T) {
 		{ID: "mcp:empty", Summary: ""},
 	}
 	var failure error
-	a := Adapter{DBPath: path, read: func(context.Context) ([]reader.Meeting, error) { return got, failure }}
+	a := Adapter{DBPath: path, run: func(_ context.Context, persist func([]reader.Meeting) error) error {
+		if failure != nil {
+			return failure
+		}
+		return persist(got)
+	}}
 	out, err := a.Sync(t.Context())
 	if err != nil || out.Code != source.OutcomeOK || out.Capture.Captured != 2 || out.Capture.Empty != 1 || out.Artifacts[0].Privacy != source.PrivacyPrivate || out.Artifacts[0].Fidelity != source.FidelitySummary {
 		t.Fatalf("outcome %#v error %v", out, err)
@@ -72,12 +77,40 @@ func TestReaderErrorsAreReportedWithoutPayload(t *testing.T) {
 		{reader.ErrIncomplete, source.OutcomeUnsupportedSchema},
 		{reader.ErrUnavailable, source.OutcomeFailed},
 		{reader.ErrQuota, source.OutcomeFailed},
+		{reader.ErrConfigPath, source.OutcomeFailed},
+		{reader.ErrConfigInvalid, source.OutcomeFailed},
+		{reader.ErrMissingClient, source.OutcomeFailed},
 	} {
-		a := Adapter{read: func(context.Context) ([]reader.Meeting, error) { return nil, tc.err }}
+		a := Adapter{run: func(context.Context, func([]reader.Meeting) error) error { return tc.err }}
 		out, err := a.Sync(t.Context())
 		if !errors.Is(err, tc.err) || out.Code != tc.code || out.Detail != tc.err.Error() {
 			t.Fatal(out, err)
 		}
+	}
+}
+
+func TestCommittedWarningsPreserveCountsAndRemainSanitized(t *testing.T) {
+	a := Adapter{DBPath: filepath.Join(t.TempDir(), "archive.db"), run: func(_ context.Context, persist func([]reader.Meeting) error) error {
+		if err := persist([]reader.Meeting{{ID: "mcp:one", Summary: "synthetic"}, {ID: "mcp:empty"}}); err != nil {
+			return err
+		}
+		return errors.Join(reader.ErrCleanup, reader.ErrUnlisted, errors.New("synthetic secret"))
+	}}
+	out, err := a.Sync(t.Context())
+	if err != nil || out.Code != source.OutcomeOK || out.Capture.Captured != 1 || out.Capture.Empty != 1 ||
+		!strings.Contains(out.Detail, reader.ErrCleanup.Error()) || !strings.Contains(out.Detail, reader.ErrUnlisted.Error()) ||
+		!strings.Contains(out.Detail, "1") || strings.Contains(out.Detail, "synthetic secret") {
+		t.Fatalf("outcome %#v error %v", out, err)
+	}
+}
+
+func TestQuotaErrorDoesNotExposeWrappedPayload(t *testing.T) {
+	a := Adapter{run: func(context.Context, func([]reader.Meeting) error) error {
+		return errors.Join(&reader.QuotaError{RetryAfter: 47}, errors.New("synthetic secret"))
+	}}
+	out, err := a.Sync(t.Context())
+	if !errors.Is(err, reader.ErrQuota) || !strings.Contains(out.Detail, "47") || strings.Contains(out.Detail, "synthetic secret") {
+		t.Fatalf("outcome %#v error %v", out, err)
 	}
 }
 
@@ -94,7 +127,12 @@ func TestCaptureRejectsFailuresAndMalformed(t *testing.T) {
 		{"no text", []reader.Meeting{{ID: "one"}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := Adapter{DBPath: filepath.Join(t.TempDir(), "archive.db"), read: func(context.Context) ([]reader.Meeting, error) { return tc.meetings, tc.err }}
+			a := Adapter{DBPath: filepath.Join(t.TempDir(), "archive.db"), run: func(_ context.Context, persist func([]reader.Meeting) error) error {
+				if tc.err != nil {
+					return tc.err
+				}
+				return persist(tc.meetings)
+			}}
 			out, err := a.Sync(t.Context())
 			if err == nil || out.Code != source.OutcomeFailed || strings.Contains(out.Detail, "private text") {
 				t.Fatal(out, err)

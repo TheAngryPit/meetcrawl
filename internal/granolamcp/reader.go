@@ -31,6 +31,49 @@ var ErrUnavailable = errors.New("granola MCP unavailable; check configuration an
 // ErrQuota requests another run after the provider's hourly detail limit resets.
 var ErrQuota = errors.New("granola MCP detail quota reached; retry after the hourly limit resets")
 
+type QuotaError struct{ RetryAfter int }
+
+func (e *QuotaError) Error() string {
+	if e.RetryAfter > 0 && e.RetryAfter <= 86400 {
+		return fmt.Sprintf("%s (retry in %d seconds)", ErrQuota, e.RetryAfter)
+	}
+	return ErrQuota.Error()
+}
+
+func (*QuotaError) Unwrap() error { return ErrQuota }
+
+var ErrConfigPath = errors.New("set GRANOLA_MCP_CONFIG to the absolute path of the dedicated Granola MCP configuration")
+
+var ErrConfigInvalid = errors.New("granola MCP config must contain only the Granola HTTPS server and disable imports")
+
+var ErrMissingClient = errors.New("mcporter executable not found on PATH; install mcporter and retry")
+
+var ErrCleanup = errors.New("sync committed, but the MCP checkpoint could not be removed; check user cache permissions and remove the stale checkpoint")
+
+var ErrUnlisted = errors.New("unlisted Granola summaries are retained in the user cache outside backups; review the unlisted files manually")
+
+type Warnings struct {
+	Cleanup, Unlisted bool
+}
+
+func (w *Warnings) Unwrap() []error {
+	var warnings []error
+	if w.Cleanup {
+		warnings = append(warnings, ErrCleanup)
+	}
+	if w.Unlisted {
+		warnings = append(warnings, ErrUnlisted)
+	}
+	return warnings
+}
+
+func (w *Warnings) Error() string {
+	if joined := errors.Join(w.Unwrap()...); joined != nil {
+		return joined.Error()
+	}
+	return ""
+}
+
 type caller func(context.Context, string, any, any) error
 
 // Read queries a configured Granola MCP server with cached OAuth credentials.
@@ -38,10 +81,13 @@ type caller func(context.Context, string, any, any) error
 func Read(ctx context.Context, persist func([]Meeting) error) error {
 	config := os.Getenv("GRANOLA_MCP_CONFIG")
 	if !filepath.IsAbs(config) {
-		return ErrUnavailable
+		return ErrConfigPath
 	}
 	if err := validateConfig(config); err != nil {
-		return ErrUnavailable
+		return err
+	}
+	if _, err := exec.LookPath("mcporter"); err != nil {
+		return ErrMissingClient
 	}
 	temporary, err := os.CreateTemp("", "meetcrawl-granola-mcp-*.json")
 	if err != nil {
@@ -56,11 +102,12 @@ func Read(ctx context.Context, persist func([]Meeting) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	var scope string
+	var unlisted bool
 	load := func(key string) (map[string]Meeting, error) {
 		scope = key
 		return loadProgress(key)
 	}
-	rows, err := collect(ctx, mcporter(temporary.Name()), time.Now().UTC(), progressOps{load, saveProgress})
+	rows, err := collect(ctx, mcporter(temporary.Name()), time.Now().UTC(), progressOps{load: load, save: saveProgress, unlisted: func() { unlisted = true }})
 	if err != nil {
 		return err
 	}
@@ -72,14 +119,18 @@ func Read(ctx context.Context, persist func([]Meeting) error) error {
 			}
 		}
 	}
-	if err := clearProgress(scope); err != nil {
-		return ErrUnavailable
+	cleanupErr := clearProgress(scope)
+	if archiveErr != nil {
+		return archiveErr
 	}
-	return archiveErr
+	if cleanupErr != nil || unlisted {
+		return &Warnings{Cleanup: cleanupErr != nil, Unlisted: unlisted}
+	}
+	return nil
 }
 
 func validateConfig(path string) error {
-	invalid := errors.New("granola MCP config must contain only the Granola HTTPS server and disable imports")
+	invalid := ErrConfigInvalid
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 {
 		return invalid
@@ -169,16 +220,19 @@ func quotaError(raw []byte) error {
 			After int             `json:"retry_after_seconds"`
 			Retry int             `json:"retry_after"`
 			Error json.RawMessage `json:"error"`
+			Issue struct {
+				StatusCode int `json:"statusCode"`
+			} `json:"issue"`
 		}
 		if json.Unmarshal(raw, &e) != nil {
 			return nil
 		}
-		if e.Code == "rate_limit" || e.Type == "rate_limit" || string(e.Error) == `"rate_limit"` {
+		if e.Code == "rate_limit" || e.Type == "rate_limit" || string(e.Error) == `"rate_limit"` || e.Issue.StatusCode == 429 {
 			if e.After == 0 {
 				e.After = e.Retry
 			}
 			if e.After > 0 && e.After <= 86400 {
-				return fmt.Errorf("%w (retry in %d seconds)", ErrQuota, e.After)
+				return &QuotaError{RetryAfter: e.After}
 			}
 			return ErrQuota
 		}
@@ -260,8 +314,9 @@ type detail struct {
 }
 
 type progressOps struct {
-	load func(string) (map[string]Meeting, error)
-	save func(string, map[string]Meeting) error
+	load     func(string) (map[string]Meeting, error)
+	save     func(string, map[string]Meeting) error
+	unlisted func()
 }
 
 func accountEmail(ctx context.Context, call caller) (string, error) {
@@ -401,6 +456,9 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 	if len(orphaned) > 0 {
 		if err := saveUnlisted(scope, orphaned); err != nil {
 			return nil, ErrUnavailable
+		}
+		if p.unlisted != nil {
+			p.unlisted()
 		}
 	}
 	remaining := make([]string, 0, len(sorted))

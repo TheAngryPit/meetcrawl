@@ -17,11 +17,11 @@ import (
 // An interrupted staging copy is retried on the next call. Existing snapshots are
 // compared and never replaced. The recovery identity is never copied.
 func Replicate(ctx context.Context, repo, destination, key string) error {
-	repo, err := checkedDirectory(repo)
+	repo, err := directoryWithoutSymlinks(repo)
 	if err != nil {
 		return fmt.Errorf("backup directory: %w", err)
 	}
-	destination, err = checkedDirectory(destination)
+	destination, err = directoryWithoutSymlinks(destination)
 	if err != nil {
 		return fmt.Errorf("replica directory: %w", err)
 	}
@@ -65,7 +65,6 @@ func Replicate(ctx context.Context, repo, destination, key string) error {
 	return errors.Join(errors.Join(failures...), syncDirectory(destination))
 }
 
-// ValidateReplicaPaths also runs before creating the first recovery key.
 func ValidateReplicaPaths(repo, destination, key string) error {
 	r, err := prospectivePath(repo)
 	if err != nil {
@@ -116,10 +115,9 @@ func replicateSnapshot(ctx context.Context, repo, destination, key, name string)
 		return err
 	}
 	source := filepath.Join(repo, name)
-	if _, err := checkedDirectory(source); err != nil {
+	if _, err := directoryWithoutSymlinks(source); err != nil {
 		return err
 	}
-	// Never copy an unreferenced file, even one whose name ends in .age.
 	inventoryFile, err := regularFile(filepath.Join(source, "inventory.age"))
 	if err != nil {
 		return err
@@ -195,7 +193,7 @@ func replicateSnapshot(ctx context.Context, repo, destination, key, name string)
 }
 
 func verifyReplica(ctx context.Context, source, target, key, name string, entries []os.DirEntry) error {
-	if _, err := checkedDirectory(target); err != nil {
+	if _, err := directoryWithoutSymlinks(target); err != nil {
 		return err
 	}
 	info, err := os.Stat(target)
@@ -224,13 +222,32 @@ func verifyReplica(ctx context.Context, source, target, key, name string, entrie
 }
 
 func contains(parent, child string) bool {
-	rel, err := filepath.Rel(parent, child)
-	return err == nil && (rel == "." || filepath.IsLocal(rel))
+	root, err := os.Stat(parent)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	for {
+		if strings.EqualFold(parent, child) {
+			return true
+		}
+		if root != nil {
+			info, err := os.Stat(child)
+			if err == nil && os.SameFile(root, info) {
+				return true
+			}
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return true
+			}
+		}
+		next := filepath.Dir(child)
+		if next == child {
+			return false
+		}
+		child = next
+	}
 }
 
-// Reject linked path components so a mount disappearing cannot silently send a
-// replica through an unexpected alias.
-func checkedDirectory(path string) (string, error) {
+func directoryWithoutSymlinks(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", err

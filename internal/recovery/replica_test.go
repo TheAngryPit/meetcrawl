@@ -37,7 +37,6 @@ func TestReplicateResumesAndProtectsSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A crash can leave a hidden staging directory, never a listed snapshot.
 	partial := filepath.Join(dest, ".pending-replica-interrupted")
 	if err := os.Mkdir(partial, 0700); err != nil {
 		t.Fatal(err)
@@ -48,7 +47,6 @@ func TestReplicateResumesAndProtectsSnapshots(t *testing.T) {
 	if names, err := List(dest); err != nil || len(names) != 0 {
 		t.Fatalf("partial snapshot visible: %v %v", names, err)
 	}
-	// A stray plaintext file must never be copied even with an encrypted suffix.
 	extra := filepath.Join(repo, first, "extra.age")
 	if err := os.WriteFile(extra, []byte("plaintext"), 0600); err != nil {
 		t.Fatal(err)
@@ -104,6 +102,9 @@ func TestReplicateRejectsUnsafePaths(t *testing.T) {
 	}
 	if err := os.Mkdir(dest, 0700); err != nil {
 		t.Fatal(err)
+	}
+	if err := ValidateReplicaPaths(repo, dest, filepath.Join(root, "DEST", "nested", "identity")); err == nil {
+		t.Fatal("accepted recovery key under differently cased replica")
 	}
 	key := filepath.Join(root, "key")
 	if err := os.WriteFile(key, []byte("key"), 0600); err != nil {

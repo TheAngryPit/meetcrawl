@@ -1,4 +1,3 @@
-"""Drive the launch agent's exact arguments in a temporary home."""
 import os
 from pathlib import Path
 import plistlib
@@ -16,7 +15,7 @@ def check(root):
     env = {"HOME": str(home), "PATH": os.environ["PATH"]}
     script = Path(__file__).resolve().parents[1] / "contrib/backup/schedule.py"
     agent = plistlib.loads(subprocess.check_output([
-        sys.executable, script, "plist", "--binary", Path(sys.argv[1]).resolve(),
+        sys.executable, script, "--binary", Path(sys.argv[1]).resolve(), "plist",
         "--replica-dir", replica], env=env))
     assert agent["StartInterval"] == 3600 and agent["RunAtLoad"]
 

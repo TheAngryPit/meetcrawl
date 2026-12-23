@@ -26,7 +26,9 @@ def main():
     if args.action == "plist":
         plistlib.dump({
             "Label": "io.meetcrawl.backup",
-            "ProgramArguments": [sys.executable, str(Path(__file__).resolve()), "run", *sys.argv[2:]],
+            "ProgramArguments": [sys.executable, str(Path(__file__).resolve()), "run",
+                                 "--binary", args.binary, "--replica-dir", args.replica_dir,
+                                 "--max-snapshots", str(args.max_snapshots)],
             "RunAtLoad": True,
             "StartInterval": 3600,
             "ProcessType": "Background",

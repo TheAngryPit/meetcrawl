@@ -322,21 +322,19 @@ func copyEncrypted(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	// Only resume a private staging file whose bytes match the source prefix.
 	if info, err := os.Lstat(dst); err == nil {
 		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
 			return errors.New("invalid staged file")
 		}
-		if err := compareEncrypted(io.LimitReader(in, info.Size()), dst); err != nil {
-			return err
-		}
-		if srcInfo, err := in.Stat(); err == nil && srcInfo.Size() == info.Size() {
+		if err := compareEncrypted(in, dst); err == nil {
 			staged, err := regularFile(dst)
 			if err != nil {
 				return err
 			}
 			defer staged.Close()
 			return staged.Sync()
+		} else if !errors.Is(err, errReplicaDiffers) {
+			return err
 		}
 		if err := os.Remove(dst); err != nil {
 			return err
@@ -361,6 +359,8 @@ func copyEncrypted(src, dst string) error {
 	return out.Close()
 }
 
+var errReplicaDiffers = errors.New("existing replica differs; it was not overwritten")
+
 func compareEncrypted(in io.Reader, dst string) error {
 	existing, err := regularFile(dst)
 	if err != nil {
@@ -375,7 +375,7 @@ func compareEncrypted(in io.Reader, dst string) error {
 		return err
 	}
 	if string(a.Sum(nil)) != string(b.Sum(nil)) {
-		return errors.New("existing replica differs; it was not overwritten")
+		return errReplicaDiffers
 	}
 	return nil
 }

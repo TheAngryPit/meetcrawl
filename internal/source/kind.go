@@ -19,6 +19,7 @@ const (
 	KindGMeetGemini Kind = "gmeet-gemini"
 	KindExportFile  Kind = "export-file"
 	KindGrain       Kind = "grain"
+	KindGranolaMCP  Kind = "granola-mcp"
 	KindGranola     Kind = "granola"
 	KindFireflies   Kind = "fireflies"
 	KindFathom      Kind = "fathom"

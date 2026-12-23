@@ -21,6 +21,7 @@ type ConfigView interface {
 	ExportFileArchiveDB() string
 	GrainArchiveDB() string
 	GranolaArchiveDB() string
+	GranolaMCPArchiveDB() string
 	FirefliesArchiveDB() string
 	FathomArchiveDB() string
 	KrispArchiveDB() string

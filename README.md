@@ -285,6 +285,39 @@ Phase adapters, which fetch over the source's REST or GraphQL API with a key kep
 - Microsoft Teams
 - Otter
 
+### Granola Basic through MCP
+
+This experimental reader scans the [30 days available on Basic](https://docs.granola.ai/help-center/managing-your-account/subscriptions-and-billing) through the [Granola MCP server](https://www.granola.ai/mcp). It uses the connected account's access. Check which account and workspaces are connected before you run it. The first successful capture binds the archive to a hash of the login email. Use a separate archive if that email changes.
+
+Install mcporter and Node on your PATH. The synthetic transport test used mcporter 0.18.0. Create a dedicated JSON file outside your archive and point `GRANOLA_MCP_CONFIG` to its absolute path. The file selects only the official server. Keep tokens out of it.
+
+```json
+{"imports":[],"mcpServers":{"granola":{"url":"https://mcp.granola.ai/mcp","auth":"oauth"}}}
+```
+
+Authorize once in the browser, then run the sync separately.
+
+```sh
+export GRANOLA_MCP_CONFIG="$HOME/.config/granola-mcp.json"
+mcporter auth granola --config "$GRANOLA_MCP_CONFIG"
+```
+
+Sync uses cached credentials. Repeat authorization if access expires. The reader calls `get_account_info`, `search_meetings` and `get_meetings`. The [Basic tool limits](https://docs.granola.ai/help-center/sharing/integrations/mcp) exclude transcript tools and normally allow ten detail requests per hour. This reader requests up to ten meetings at a time and makes at most ten detail calls per run. Both crawlers share the provider's quota when connected to the same account.
+
+Each scan covers only the [active workspace](https://docs.granola.ai/help-center/sharing/integrations/mcp). Select each additional workspace in Granola and rerun sync separately. Keep the workspace unchanged during each scan. The crawler never switches workspaces.
+
+A scan lists the rolling window and checks the account again before accepting results. If the quota runs out, retry after an hour. Partial batches are stored as sensitive plaintext under `granola-mcp-progress` in the user's private cache, keyed by account. They are outside the archive and backup. A retry lists the window again and uses saved summaries only for IDs still present. A resumed result can include older text until the next fresh scan. The cache is ignored after seven days and cleared after the archive commit succeeds. If a saved ID disappears before retry, the reader preserves its summary in a separate private plaintext `unlisted-*.json` file in the same cache directory. It cannot distinguish expired access from removal. These files are never imported or backed up automatically. Review and remove them manually. Delete the progress file to restart a damaged or stale batch. When the server marks a listing incomplete, the reader retries smaller time ranges. An empty scan, a persistently incomplete range or an unexpected schema stops the scan. A record with an explicitly empty summary counts as skipped.
+
+The archive stores an account-scoped ID, title, meeting time and summary. The reader excludes separate private notes, attachments, transcripts and credentials. Text itself can still contain private information. Tests used synthetic JSON and tagged text responses and a synthetic OAuth cache. The live response format and token renewal remain unverified.
+
+```sh
+meetcrawl sync --source granola-mcp
+meetcrawl index
+meetcrawl status --coverage
+```
+
+The MCP archive is separate from the Granola API archive. Using both can show the same meeting twice. Existing restricted Granola rules apply to MCP records as well. Use `granola-mcp` to restrict the MCP archive alone. The bulk sync skips this source. For daily scans before encrypted replication, add `--granola-mcp-config "$GRANOLA_MCP_CONFIG"` to the [backup helper](contrib/backup/schedule.py). It reuses the authorized user's mcporter credentials. An encrypted vault requires a trusted secret manager to provide MCPORTER_VAULT_PASSWORD at runtime. The generated job does not supply secrets. Use manual sync if a secure runtime is unavailable. Never put the password in the plist. Failure leaves the previous capture available for backup and returns a nonzero job status. Rebuild the index to refresh search.
+
 ### Local meeting exports
 
 Choose a separate private folder for each export, outside the archive. Run the sync commands for the sources you use, then rebuild the search index.

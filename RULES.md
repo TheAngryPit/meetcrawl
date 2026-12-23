@@ -6,6 +6,7 @@ Every rule names what enforces it. A rule enforced only by prose is a gap to clo
 
 | Rule | Enforced by | Past mistake it caught |
 |---|---|---|
+| Incomplete Granola MCP scans must leave prior captures intact. Restore both revisions and keep restricted records out of MCP. | `scripts/check_granola_mcp.py` via `scripts/proof.sh` | Synthetic interrupted capture and offline recovery. |
 | Local meeting imports require an explicit folder. Preserve searchable content and original bytes through restore and reject partial connector pages. | `scripts/check_recovery.py`, `scripts/check_schedule.py` and `contrib/chatgpt-meetings/test_export.py` | Synthetic restore and pagination checks. |
 | A malformed fixture option must never select live sync. Reject linked fixture audio and colliding archive paths. | `check_provider_boundaries` in `scripts/check_recovery.py` | Synthetic review reproduced all three cases. |
 | A timing-only edit survives recovery even when the normalized text and provider revision stay unchanged. A retry adds no duplicate. | `check_segment_edits` and `check_all_sources` in `scripts/check_recovery.py` | Grain segment boundaries were lost during normalization. |

@@ -260,6 +260,7 @@
             "openclaw SQLite archive",
             "foresight SQLite archive",
             "chatgpt-meetings SQLite archive",
+            "granola-mcp SQLite archive",
             "meetcrawl index SQLite archive"
         ]
     }

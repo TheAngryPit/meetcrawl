@@ -185,7 +185,8 @@ def check_all_sources(root):
     info = run(live, "backup")
     run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
     report = coverage(live)
-    assert len(report) == 17 and report == coverage(fresh)
+    assert len(report) == 18 and report == coverage(fresh)
+    assert report.pop("granola-mcp")["local"] is None
     assert sum(p["local"]["artifacts"] for p in report.values()) == 24
     assert sum(p["local"]["originals"]["rows"] for p in report.values()) == 23
     for name, row in report.items():

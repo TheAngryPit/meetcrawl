@@ -12,6 +12,7 @@ import (
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/gmeet"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/grain"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/granola"
+	"github.com/TheAngryPit/meetcrawl/internal/adapters/granolamcp"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/krisp"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/openwhispr"
 	"github.com/TheAngryPit/meetcrawl/internal/adapters/pocket"
@@ -376,6 +377,16 @@ func init() {
 	})
 	registerCloud()
 	registerImports()
+	Register(Entry{
+		Name: "granola-mcp", Kind: source.KindGranolaMCP, Scope: "granola-mcp SQLite archive",
+		ArchivePath: ConfigView.GranolaMCPArchiveDB,
+		Ready: func(context.Context, Deps) Readiness {
+			return skip("use explicit --source granola-mcp for the connected account")
+		},
+		NewAdapter: func(d Deps, _ SyncOptions) source.Adapter {
+			return granolamcp.Adapter{DBPath: d.Config.GranolaMCPArchiveDB(), CrawlerVersion: d.CrawlerVersion}
+		},
+	})
 }
 
 // Names returns registered adapter names in stable registration order.

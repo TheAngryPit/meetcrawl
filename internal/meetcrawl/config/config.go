@@ -458,6 +458,12 @@ func Load(configPath string) (Config, string, error) {
 		cfg.PocketcrawlDB = pocketDefaults.DBPath
 	}
 	cfg = fillSourceSections(cfg)
+	for _, rule := range cfg.Privacy.Rules {
+		if rule.Source == "granola" && rule.Class == "restricted" {
+			rule.Source = "granola-mcp"
+			cfg.Privacy.Rules = append([]privacy.Rule{rule}, cfg.Privacy.Rules...)
+		}
+	}
 	if cfg.Calendar.OAuthClientPath == "" {
 		cfg.Calendar.OAuthClientPath = cfg.GMeet.OAuthClientPath
 	}
@@ -761,6 +767,9 @@ func (c ConfigView) OpenWhisprArchiveDB() string { return c.WhispcrawlDB }
 func (c ConfigView) GMeetArchiveDB() string      { return c.GmeetcrawlDB }
 func (c ConfigView) ExportFileArchiveDB() string { return c.ExportcrawlDB }
 func (c ConfigView) GrainArchiveDB() string      { return c.GraincrawlDB }
+func (c ConfigView) GranolaMCPArchiveDB() string {
+	return filepath.Join(filepath.Dir(c.DBPath), "granola-mcpcrawl.db")
+}
 func (c ConfigView) GranolaArchiveDB() string    { return c.GranolacrawlDB }
 func (c ConfigView) FirefliesArchiveDB() string  { return c.FireflyescrawlDB }
 func (c ConfigView) FathomArchiveDB() string     { return c.FathomcrawlDB }

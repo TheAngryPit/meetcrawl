@@ -76,7 +76,8 @@ func runRecovery(ctx context.Context, w io.Writer, g GlobalFlags, cmd string, ar
 		}
 		return nil
 	}
-	if replica != "" {
+	// Scheduled runs require an existing repository and key. Do not touch the volume before the local backup.
+	if replica != "" && interval == 0 {
 		if err := recovery.ValidateReplicaPaths(*repo, replica, key); err != nil {
 			return err
 		}

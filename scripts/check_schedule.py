@@ -37,6 +37,13 @@ def check(root):
     tick(fail=True)
     ids = run(home, "backup", "list")
     assert len(ids) == 2 and not replica.exists()
+    replica.symlink_to(replica)
+    note.write_text("Another synthetic revision")
+    run(home, *sync)
+    tick(fail=True)
+    ids = run(home, "backup", "list")
+    assert len(ids) == 3
+    replica.unlink()
     replica.mkdir(mode=0o700)
     tick()
     assert run(home, "backup", "list", "--repo", replica) == ids

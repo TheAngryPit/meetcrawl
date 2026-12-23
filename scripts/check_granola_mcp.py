@@ -16,9 +16,17 @@ assert config["imports"] == [] and config["mcpServers"]["granola"]["url"] == "ht
 args = json.loads(a[a.index("--args")+1])
 tool = next(x for x in a if x.startswith("granola."))
 mode = Path(__file__).with_name("mode").read_text()
+if mode == "limited":
+    print(json.dumps({"issue": {"statusCode": 429, "message": "syntheticfailuresecret"}}))
+    sys.exit(1)
 if mode == "expired":
     sys.exit("syntheticfailuresecret")
 if tool == "granola.get_account_info":
+    if Path(__file__).with_name("block-cleanup").exists():
+        for checkpoint in Path.home().glob("**/granola-mcp-progress/*.json"):
+            checkpoint.rename(checkpoint.with_suffix(".saved"))
+            checkpoint.mkdir()
+            (checkpoint / "keep").touch()
     reply = dict(email="second@example.test" if mode == "other" else "synthetic@example.test")
 elif tool == "granola.search_meetings":
     assert "from_date" in args and "to_date" in args
@@ -27,6 +35,8 @@ elif tool == "granola.search_meetings":
             reply = dict(meetings=[dict(id=str(i)) for i in range(50)], next_cursor="next")
         else:
             reply = dict(meetings=[dict(id=str(i)) for i in range(50,101)], completion_status="complete")
+    elif mode == "changed":
+        reply = dict(meetings=[dict(id="c")], completion_status="complete")
     elif mode == "partial":
         reply = dict(meetings=[], completion_status="incomplete")
     elif not args.get("cursor"):
@@ -40,7 +50,7 @@ elif tool == "granola.get_meetings":
         with Path(__file__).with_name("calls").open("a") as log:
             print(*ids, file=log)
     else:
-        assert set(ids) == {"a", "b"}
+        assert set(ids) == ({"c"} if mode == "changed" else {"a", "b"})
     reply = dict(meetings=[dict(id=mid, title="Synthetic "+mid, meeting_at="2026-01-15T14:00:00Z",
                  summary="Granolasynth "+mode+mid, private_notes="syntheticprivatemarker", url="https://invalid.test/signedmarker")
                  for mid in reversed(ids)])
@@ -68,20 +78,37 @@ def check(root):
         proc = subprocess.run([binary, "--json", *args], env=env, capture_output=True, timeout=40)
         assert b"syntheticfailuresecret" not in proc.stdout + proc.stderr
         assert (proc.returncode != 0) == fail, (args, proc.stdout[:300], proc.stderr[:150])
-        if not fail:
-            return json.loads(proc.stdout)["result"]
+        if fail:
+            return proc.stderr
+        return json.loads(proc.stdout)["result"]
 
     name = "granola-mcp"
     sync = ("sync", "--source", name)
     cfg = Path(run("init")["config_path"])
-    run(*sync, fail=True)
+    assert b"GRANOLA_MCP_CONFIG" in run(*sync, fail=True)
     env["GRANOLA_MCP_CONFIG"] = str(config)
+    env["PATH"] = str(home)
+    assert b"mcporter executable not found" in run(*sync, fail=True)
+    env["PATH"] = str(root) + os.pathsep + os.environ["PATH"]
     mode = root / "mode"
+    mode.write_text("limited")
+    assert b"quota" in run(*sync, fail=True)
     mode.write_text("first")
     for args in (("--files",), ("--fixture", root), ("--backfill",), ("--source-dir", root), ("--cloud",)):
         run(*sync, *args, fail=True)
-    for _ in range(2):
-        assert run(*sync)["capture"]["captured"] == 2
+    block = root / "block-cleanup"
+    block.touch()
+    committed = run(*sync)
+    assert committed["capture"]["captured"] == 2
+    assert "checkpoint could not be removed" in committed["detail"]
+    block.unlink()
+    checkpoint, = home.glob("**/granola-mcp-progress/*.json")
+    (checkpoint / "keep").unlink()
+    checkpoint.rmdir()
+    saved = checkpoint.with_suffix(".saved")
+    checkpoint.write_bytes(saved.read_bytes())
+    checkpoint.chmod(0o600)
+    assert run(*sync)["capture"]["captured"] == 2
     run("index")
     assert run("search", "Granolasynth")["hits"]
     before = run("status", "--coverage")
@@ -144,6 +171,12 @@ def check(root):
     assert run(*sync)["capture"]["captured"] == 101
     ids = calls.read_text().split()
     assert len(ids) == len(set(ids)) == 101
+    saved.rename(checkpoint)
+    mode.write_text("changed")
+    result = run(*sync)
+    assert result["capture"]["captured"] == 1 and "unlisted" in result["detail"]
+    unlisted, = checkpoint.parent.glob("unlisted-*.json")
+    assert "Granolasynth first" in unlisted.read_text()
     print("Granola MCP retry, revisions, privacy, scheduled replica and offline restore passed")
 
 

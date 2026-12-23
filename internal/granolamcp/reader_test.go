@@ -81,6 +81,29 @@ func TestConfigStrict(t *testing.T) {
 		}
 	}
 }
+
+func TestReadReportsConfigurationAndExecutableProblems(t *testing.T) {
+	t.Setenv("GRANOLA_MCP_CONFIG", "relative.json")
+	if err := Read(t.Context(), nil); !errors.Is(err, ErrConfigPath) {
+		t.Fatalf("missing config: %v", err)
+	}
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(config, []byte(`{"secret":"private"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GRANOLA_MCP_CONFIG", config)
+	if err := Read(t.Context(), nil); !errors.Is(err, ErrConfigInvalid) || strings.Contains(err.Error(), "private") {
+		t.Fatalf("invalid config: %v", err)
+	}
+	if err := os.WriteFile(config, []byte(`{"imports":[],"mcpServers":{"granola":{"url":"https://mcp.granola.ai/mcp"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if err := Read(t.Context(), nil); !errors.Is(err, ErrMissingClient) {
+		t.Fatalf("missing client: %v", err)
+	}
+}
 func TestDecode(t *testing.T) {
 	for _, s := range []string{`{"email":"fixture"}`, `{"structuredContent":{"email":"fixture"}}`, `{"content":[{"type":"text","text":"{\"email\":\"fixture\"}"}]}`} {
 		var v struct {
@@ -267,6 +290,34 @@ esac
 	if err != nil || len(got) != 1 || got[0].Summary != "summary" {
 		t.Fatalf("%+v %v", got, err)
 	}
+	orphan := meetingID("synthetic@example.test", "no-longer-listed")
+	if err := saveProgress(scope, map[string]Meeting{orphan: {ID: orphan, Summary: "synthetic retained"}}); err != nil {
+		t.Fatal(err)
+	}
+	cachePath, err := progressPath(scope, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = Read(t.Context(), func(rows []Meeting) error {
+		path, pathErr := progressPath(scope, false)
+		if pathErr != nil {
+			return pathErr
+		}
+		if removeErr := os.Remove(path); removeErr != nil {
+			return removeErr
+		}
+		if mkdirErr := os.Mkdir(path, 0700); mkdirErr != nil {
+			return mkdirErr
+		}
+		return os.WriteFile(filepath.Join(path, "keep"), []byte("synthetic"), 0600)
+	})
+	if !errors.Is(err, ErrCleanup) || !errors.Is(err, ErrUnlisted) {
+		t.Fatalf("committed checkpoint cleanup: %v", err)
+	}
+	matches, err := filepath.Glob(filepath.Join(filepath.Dir(cachePath), "unlisted-*.json"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("retained unlisted checkpoint: %v %v", matches, err)
+	}
 }
 
 func TestAccountChangeAbortsObservation(t *testing.T) {
@@ -290,7 +341,7 @@ func TestDetailQuotaResumesWithoutRefetching(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	p := progressOps{loadProgress, saveProgress}
+	p := progressOps{load: loadProgress, save: saveProgress}
 	detailCalls := 0
 	searchCalls := 0
 	fake := func(ctx context.Context, tool string, args, out any) error {
@@ -377,7 +428,7 @@ func TestDetailFailureKeepsCompletedBatch(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	p := progressOps{loadProgress, saveProgress}
+	p := progressOps{load: loadProgress, save: saveProgress}
 	calls := 0
 	fail := true
 	fake := func(ctx context.Context, tool string, args, out any) error {
@@ -422,7 +473,7 @@ func TestDetailFailureKeepsCompletedBatch(t *testing.T) {
 }
 
 func read(ctx context.Context, call caller, now time.Time) ([]Meeting, error) {
-	p := progressOps{func(string) (map[string]Meeting, error) { return map[string]Meeting{}, nil }, func(string, map[string]Meeting) error { return nil }}
+	p := progressOps{load: func(string) (map[string]Meeting, error) { return map[string]Meeting{}, nil }, save: func(string, map[string]Meeting) error { return nil }}
 	return collect(ctx, call, now, p)
 }
 
@@ -431,6 +482,12 @@ func TestProviderQuotaAndIdentity(t *testing.T) {
 	err := decode([]byte(`{"isError":true,"content":[{"type":"text","text":"{\"error\":\"rate_limit\",\"retry_after_seconds\":47,\"message\":\"sensitive\"}"}]}`), &d)
 	if !errors.Is(err, ErrQuota) || !strings.Contains(err.Error(), "47") || strings.Contains(err.Error(), "sensitive") {
 		t.Fatalf("quota without safe delay: %v", err)
+	}
+	for _, payload := range []string{`{"issue":{"statusCode":429,"message":"sensitive"}}`, `{"isError":true,"content":[{"type":"text","text":"{\"issue\":{\"statusCode\":429,\"message\":\"sensitive\"}}"}]}`} {
+		err := decode([]byte(payload), &d)
+		if !errors.Is(err, ErrQuota) || strings.Contains(err.Error(), "sensitive") {
+			t.Fatalf("429 quota: %v", err)
+		}
 	}
 	for _, step := range []string{"search_meetings", "get_meetings"} {
 		fake := func(_ context.Context, tool string, _ any, out any) error {
@@ -508,7 +565,7 @@ func TestUnlistedProgressIsPreservedOutsideArchive(t *testing.T) {
 	if err := saveProgress(scope, map[string]Meeting{id: {ID: id, Summary: "aged out"}}); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := collect(t.Context(), stub(t, "ok"), time.Now(), progressOps{loadProgress, saveProgress})
+	rows, err := collect(t.Context(), stub(t, "ok"), time.Now(), progressOps{load: loadProgress, save: saveProgress})
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("rows=%v err=%v", rows, err)
 	}

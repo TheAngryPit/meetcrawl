@@ -27,11 +27,25 @@ func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
 	fail := func(err error) (source.SyncOutcome, error) {
 		return source.SyncOutcome{Code: source.OutcomeFailed, Detail: err.Error()}, err
 	}
-	read := a.read
-	if read == nil {
-		read = reader.Read
+	var out source.SyncOutcome
+	var writeErr error
+	persist := func(rows []reader.Meeting) error {
+		out, writeErr = a.store(ctx, rows)
+		return writeErr
 	}
-	meetings, err := read(ctx)
+	var err error
+	if a.read != nil {
+		var rows []reader.Meeting
+		rows, err = a.read(ctx)
+		if err == nil {
+			err = persist(rows)
+		}
+	} else {
+		err = reader.Read(ctx, persist)
+	}
+	if writeErr != nil {
+		return out, writeErr
+	}
 	if err != nil {
 		if errors.Is(err, reader.ErrIncomplete) {
 			return source.SyncOutcome{Code: source.OutcomeUnsupportedSchema, Detail: reader.ErrIncomplete.Error()}, reader.ErrIncomplete
@@ -43,6 +57,13 @@ func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
 			return fail(err)
 		}
 		return fail(errors.New("granola MCP read failed"))
+	}
+	return out, nil
+}
+
+func (a Adapter) store(ctx context.Context, meetings []reader.Meeting) (source.SyncOutcome, error) {
+	fail := func(err error) (source.SyncOutcome, error) {
+		return source.SyncOutcome{Code: source.OutcomeFailed, Detail: err.Error()}, err
 	}
 	if len(meetings) == 0 {
 		return fail(errors.New("granola MCP returned no meetings"))
@@ -85,7 +106,7 @@ func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
 	if len(rows) == 0 {
 		return fail(errors.New("granola MCP returned no readable summaries"))
 	}
-	if err = out.Validate(); err != nil {
+	if err := out.Validate(); err != nil {
 		return fail(err)
 	}
 	store, err := archive.Open(ctx, a.DBPath)

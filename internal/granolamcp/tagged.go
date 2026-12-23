@@ -10,9 +10,11 @@ import (
 )
 
 type taggedMeeting struct {
+	OtherIDs         []string
 	ID, Title, Start string
 	Summary          strings.Builder
 	HasSummary       bool
+	SummaryStatus    string
 }
 
 func taggedAttrs(v []xml.Attr) (map[string]string, error) {
@@ -73,6 +75,7 @@ func decodeTagged(raw []byte, out any) error {
 	var metadata map[string]string
 	var current *taggedMeeting
 	var meetings []taggedMeeting
+	var omitted []string
 	var field string
 	emailSeen := false
 	var summaryDepth int
@@ -120,7 +123,23 @@ func decodeTagged(raw []byte, out any) error {
 				}
 				metadata = attrs
 			case "omitted_meetings":
-				return ErrIncomplete
+				if !isDetail || (parent != "root" && parent != "root/meetings_data") || omitted != nil {
+					return ErrIncomplete
+				}
+				omitted, err = taggedIDs(decoder, t, attrs, "ids")
+				if err != nil {
+					return err
+				}
+				continue
+			case "duplicate_recordings":
+				if parent != "root/meetings_data/meeting" || current == nil || current.OtherIDs != nil {
+					return ErrIncomplete
+				}
+				current.OtherIDs, err = taggedIDs(decoder, t, attrs, "other_ids")
+				if err != nil {
+					return err
+				}
+				continue
 			case "meeting":
 				if parent != "root/meetings_data" || current != nil {
 					return ErrIncomplete
@@ -133,6 +152,10 @@ func decodeTagged(raw []byte, out any) error {
 				if parent != "root/meetings_data/meeting" || current == nil || current.HasSummary {
 					return ErrIncomplete
 				}
+				if attrs["status"] != "" && attrs["status"] != "empty" && attrs["status"] != "available" {
+					return ErrIncomplete
+				}
+				current.SummaryStatus = attrs["status"]
 				current.HasSummary = true
 				summaryDepth = len(stack) + 1
 			}
@@ -156,8 +179,6 @@ func decodeTagged(raw []byte, out any) error {
 					return ErrIncomplete
 				}
 				summaryDepth = 0
-			case "omitted_meetings":
-				return ErrIncomplete
 			case "meeting":
 				if current == nil {
 					return ErrIncomplete
@@ -184,12 +205,15 @@ func decodeTagged(raw []byte, out any) error {
 			return ErrIncomplete
 		}
 		seen[m.ID] = true
-		if isDetail && !m.HasSummary {
+		if isDetail && (!m.HasSummary || m.SummaryStatus == "empty" && strings.TrimSpace(m.Summary.String()) != "") {
 			return ErrIncomplete
 		}
 		item := map[string]any{"id": m.ID, "title": m.Title, "meeting_at": m.Start}
 		if isDetail {
 			item["summary"] = strings.TrimSpace(m.Summary.String())
+		}
+		if len(m.OtherIDs) > 0 {
+			item["duplicate_recordings"] = map[string]any{"other_ids": m.OtherIDs}
 		}
 		list = append(list, item)
 	}
@@ -231,6 +255,7 @@ func decodeTagged(raw []byte, out any) error {
 			return ErrIncomplete
 		}
 		result["connected_user_email"] = strings.TrimSpace(email.String())
+		result["omitted_meetings"] = omitted
 	}
 	encoded, err := json.Marshal(result)
 	if err != nil {
@@ -240,4 +265,74 @@ func decodeTagged(raw []byte, out any) error {
 		return ErrIncomplete
 	}
 	return nil
+}
+
+func taggedIDs(decoder *xml.Decoder, start xml.StartElement, attrs map[string]string, key string) ([]string, error) {
+	var refs struct {
+		Text     string `xml:",chardata"`
+		Children []struct {
+			XMLName xml.Name
+			ID      string     `xml:"id,attr"`
+			Text    string     `xml:",chardata"`
+			Nested  []struct{} `xml:",any"`
+		} `xml:",any"`
+	}
+	if decoder.DecodeElement(&refs, &start) != nil {
+		return nil, ErrIncomplete
+	}
+	raw := strings.TrimSpace(refs.Text)
+	if a := attrs[key]; a != "" {
+		if raw != "" {
+			return nil, ErrIncomplete
+		}
+		raw = a
+	}
+	var ids []string
+	if raw != "" {
+		if strings.HasPrefix(raw, "[") {
+			if json.Unmarshal([]byte(raw), &ids) != nil {
+				return nil, ErrIncomplete
+			}
+		} else {
+			ids = strings.Split(raw, ",")
+		}
+	}
+	for _, child := range refs.Children {
+		if raw != "" || child.XMLName.Space != "" || len(child.Nested) > 0 {
+			return nil, ErrIncomplete
+		}
+		text := strings.TrimSpace(child.Text)
+		switch child.XMLName.Local {
+		case "id", "meeting_id":
+			if child.ID != "" {
+				return nil, ErrIncomplete
+			}
+			ids = append(ids, text)
+		case "meeting":
+			if text != "" {
+				return nil, ErrIncomplete
+			}
+			ids = append(ids, child.ID)
+		case "other_ids":
+			if key != "other_ids" || child.ID != "" {
+				return nil, ErrIncomplete
+			}
+			ids = append(ids, strings.Split(text, ",")...)
+		default:
+			return nil, ErrIncomplete
+		}
+	}
+	if len(ids) == 0 {
+		return nil, ErrIncomplete
+	}
+	seen := map[string]bool{}
+	for i, id := range ids {
+		id = strings.TrimSpace(id)
+		if !validID(id) || strings.ContainsAny(id, " <>\\\"") || seen[id] {
+			return nil, ErrIncomplete
+		}
+		seen[id] = true
+		ids[i] = id
+	}
+	return ids, nil
 }

@@ -35,27 +35,42 @@ type caller func(context.Context, string, any, any) error
 
 // Read queries a configured Granola MCP server with cached OAuth credentials.
 // Config is explicit to avoid picking up servers from the working directory.
-func Read(ctx context.Context) ([]Meeting, error) {
+func Read(ctx context.Context, persist func([]Meeting) error) error {
 	config := os.Getenv("GRANOLA_MCP_CONFIG")
 	if !filepath.IsAbs(config) {
-		return nil, ErrUnavailable
+		return ErrUnavailable
 	}
 	if err := validateConfig(config); err != nil {
-		return nil, ErrUnavailable
+		return ErrUnavailable
 	}
 	temporary, err := os.CreateTemp("", "meetcrawl-granola-mcp-*.json")
 	if err != nil {
-		return nil, ErrUnavailable
+		return ErrUnavailable
 	}
 	defer os.Remove(temporary.Name())
 	_, writeErr := temporary.WriteString(`{"imports":[],"mcpServers":{"granola":{"url":"https://mcp.granola.ai/mcp","auth":"oauth"}}}`)
 	closeErr := temporary.Close()
 	if writeErr != nil || closeErr != nil {
-		return nil, ErrUnavailable
+		return ErrUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	return collect(ctx, mcporter(temporary.Name()), time.Now().UTC(), progressOps{loadProgress, saveProgress, clearProgress})
+	var scope string
+	load := func(key string) (map[string]Meeting, error) {
+		scope = key
+		return loadProgress(key)
+	}
+	rows, err := collect(ctx, mcporter(temporary.Name()), time.Now().UTC(), progressOps{load, saveProgress})
+	if err != nil {
+		return err
+	}
+	if err := persist(rows); err != nil {
+		return err
+	}
+	if err := clearProgress(scope); err != nil {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 func validateConfig(path string) error {
@@ -229,9 +244,8 @@ type detail struct {
 }
 
 type progressOps struct {
-	load  func(string) (map[string]Meeting, error)
-	save  func(string, map[string]Meeting) error
-	clear func(string) error
+	load func(string) (map[string]Meeting, error)
+	save func(string, map[string]Meeting) error
 }
 
 func accountEmail(ctx context.Context, call caller) (string, error) {
@@ -343,7 +357,7 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 	}
 	sort.Strings(sorted)
 	for id, m := range cached {
-		if !valid[id] || m.ID != id {
+		if !valid[id] || m.ID != id || strings.TrimSpace(m.Summary) == "" {
 			delete(cached, id)
 		}
 	}
@@ -444,9 +458,6 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 	result := make([]Meeting, 0, len(sorted))
 	for _, id := range sorted {
 		result = append(result, cached[meetingID(email, id)])
-	}
-	if err := p.clear(scope); err != nil {
-		return nil, ErrUnavailable
 	}
 	return result, nil
 }

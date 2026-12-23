@@ -250,7 +250,19 @@ esac
 	t.Setenv("GRANOLA_MCP_CONFIG", config)
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
-	got, err := Read(t.Context())
+	failure := errors.New("synthetic transaction failure")
+	if err := Read(t.Context(), func([]Meeting) error { return failure }); !errors.Is(err, failure) {
+		t.Fatal(err)
+	}
+	scope := scopeID("synthetic@example.test")
+	if staged, err := loadProgress(scope); err != nil || len(staged) != 1 {
+		t.Fatalf("checkpoint lost: %v", err)
+	}
+	var got []Meeting
+	err := Read(t.Context(), func(rows []Meeting) error { got = rows; return nil })
+	if staged, err := loadProgress(scope); err != nil || len(staged) != 0 {
+		t.Fatalf("checkpoint retained: %v", err)
+	}
 	if err != nil || len(got) != 1 || got[0].Summary != "summary" {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -277,7 +289,7 @@ func TestDetailQuotaResumesWithoutRefetching(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	p := progressOps{loadProgress, saveProgress, clearProgress}
+	p := progressOps{loadProgress, saveProgress}
 	detailCalls := 0
 	searchCalls := 0
 	fake := func(ctx context.Context, tool string, args, out any) error {
@@ -323,8 +335,8 @@ func TestDetailQuotaResumesWithoutRefetching(t *testing.T) {
 		t.Fatalf("rows=%d err=%v detail=%d listings=%d", len(rows), err, detailCalls, searchCalls)
 	}
 	cached, err = loadProgress(scopeID("synthetic@example.test"))
-	if err != nil || len(cached) != 0 {
-		t.Fatalf("cache retained %v %v", cached, err)
+	if err != nil || len(cached) != 101 {
+		t.Fatalf("checkpoint lost before commit %v", err)
 	}
 }
 
@@ -360,7 +372,7 @@ func TestDetailFailureKeepsCompletedBatch(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	p := progressOps{loadProgress, saveProgress, clearProgress}
+	p := progressOps{loadProgress, saveProgress}
 	calls := 0
 	fail := true
 	fake := func(ctx context.Context, tool string, args, out any) error {
@@ -405,7 +417,7 @@ func TestDetailFailureKeepsCompletedBatch(t *testing.T) {
 }
 
 func read(ctx context.Context, call caller, now time.Time) ([]Meeting, error) {
-	p := progressOps{func(string) (map[string]Meeting, error) { return map[string]Meeting{}, nil }, func(string, map[string]Meeting) error { return nil }, func(string) error { return nil }}
+	p := progressOps{func(string) (map[string]Meeting, error) { return map[string]Meeting{}, nil }, func(string, map[string]Meeting) error { return nil }}
 	return collect(ctx, call, now, p)
 }
 

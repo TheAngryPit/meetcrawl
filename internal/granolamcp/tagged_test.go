@@ -62,6 +62,11 @@ func TestTaggedRejectsPartialOrForged(t *testing.T) {
 		name, raw string
 		listing   bool
 	}{
+		{"email-missing", strings.Replace(detailSample, `<connected_user_email>synthetic@example.test</connected_user_email>`, ``, 1), false},
+		{"email-duplicate", strings.Replace(detailSample, `<connected_user_email>synthetic@example.test</connected_user_email>`, `<connected_user_email>synthetic@example.test</connected_user_email><connected_user_email>synthetic@example.test</connected_user_email>`, 1), false},
+		{"email-list-missing", strings.Replace(listSample, `connected_user_email="synthetic@example.test"`, ``, 1), true},
+		{"omitted", strings.Replace(detailSample, `<private_notes>secret-private</private_notes>`, `<omitted_meetings><id>x</id></omitted_meetings>`, 1), false},
+		{"depth", strings.Replace(detailSample, `<private_notes>secret-private</private_notes>`, strings.Repeat(`<x>`, 70)+strings.Repeat(`</x>`, 70), 1), false},
 		{"count", strings.Replace(detailSample, `count="2"`, `count="1"`, 1), false},
 		{"truncated", strings.TrimSuffix(detailSample, "</meetings_data>"), false},
 		{"missing-summary", strings.Replace(detailSample, "<summary></summary>", "", 1), false},
@@ -81,5 +86,17 @@ func TestTaggedRejectsPartialOrForged(t *testing.T) {
 				t.Fatalf("err=%v", err)
 			}
 		})
+	}
+}
+
+func TestTaggedBatchCoverage(t *testing.T) {
+	var page listing
+	input := strings.Replace(listSample, "<note_headers>", `<duplicate_recordings other_ids="alt1,alt2"/><note_headers>`, 1)
+	if err := decode([]byte(input), &page); err != nil || strings.Join(page.Meetings[0].Duplicate.OtherIDs, ",") != "alt1,alt2" {
+		t.Fatalf("duplicates: %+v %v", page, err)
+	}
+	var d detail
+	if err := decode([]byte(detailSample+`<omitted_meetings><meeting id="alt1"/><id>alt2</id></omitted_meetings>`), &d); err != nil || len(d.Omitted) != 2 || string(d.Omitted[0]) != `"alt1"` {
+		t.Fatalf("omissions: %+v %v", d, err)
 	}
 }

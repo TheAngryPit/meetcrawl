@@ -61,6 +61,25 @@ func taggedEscapedAmpersands(s string) string {
 
 var attendeeAddress = regexp.MustCompile(`<([^<>@[:space:]]+@[^<>@[:space:]]+)>`)
 
+func normalizeTagged(s string) string {
+	var b strings.Builder
+	for {
+		before, rest, found := strings.Cut(s, "<![CDATA[")
+		b.WriteString(taggedEscapedAmpersands(attendeeAddress.ReplaceAllString(before, "&lt;$1&gt;")))
+		if !found {
+			return b.String()
+		}
+		literal, tail, closed := strings.Cut(rest, "]]>")
+		if !closed {
+			return ""
+		}
+		b.WriteString("<![CDATA[")
+		b.WriteString(literal)
+		b.WriteString("]]>")
+		s = tail
+	}
+}
+
 func decodeTagged(raw []byte, out any) error {
 	if len(raw) > 8<<20 || !utf8.Valid(raw) {
 		return ErrIncomplete
@@ -70,7 +89,7 @@ func decodeTagged(raw []byte, out any) error {
 	if !isListing && !isDetail {
 		return ErrIncomplete
 	}
-	decoder := xml.NewDecoder(strings.NewReader("<root>" + taggedEscapedAmpersands(attendeeAddress.ReplaceAllString(string(raw), "&lt;$1&gt;")) + "</root>"))
+	decoder := xml.NewDecoder(strings.NewReader("<root>" + normalizeTagged(string(raw)) + "</root>"))
 	decoder.Entity = xml.HTMLEntity
 	var stack []string
 	var email strings.Builder
@@ -208,17 +227,25 @@ func decodeTagged(raw []byte, out any) error {
 			return ErrIncomplete
 		}
 		seen[m.ID] = true
-		if isDetail && (!m.HasSummary || m.SummaryStatus == "empty" && strings.TrimSpace(m.Summary.String()) != "") {
+		if isDetail && !m.HasSummary {
 			return ErrIncomplete
 		}
 		item := map[string]any{"id": m.ID, "title": m.Title, "meeting_at": m.Start}
 		if isDetail {
-			item["summary"] = strings.TrimSpace(m.Summary.String())
+			item["summary"] = m.Summary.String()
+			if m.SummaryStatus == "empty" {
+				item["summary"] = ""
+			}
 		}
 		if len(m.OtherIDs) > 0 {
 			item["duplicate_recordings"] = map[string]any{"other_ids": m.OtherIDs}
 		}
 		list = append(list, item)
+	}
+	for _, id := range omitted {
+		if seen[id] {
+			return ErrIncomplete
+		}
 	}
 	result := map[string]any{"meetings": list}
 	if isListing {

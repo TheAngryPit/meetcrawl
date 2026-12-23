@@ -99,3 +99,17 @@ func TestTaggedBatchCoverage(t *testing.T) {
 		t.Fatalf("omissions: %+v %v", d, err)
 	}
 }
+
+func TestTaggedLiteralSummaryAndEmptyNotice(t *testing.T) {
+	const original = "R&D <test@example.test> &amp; <meeting>"
+	raw := strings.Replace(detailSample, `Pricing &amp; tests: R&D. &quot;Hello&quot;`, "<![CDATA["+original+"]]>", 1)
+	raw = strings.Replace(raw, "<summary></summary>", `<summary status="empty">Synthetic notice</summary>`, 1)
+	var d detail
+	if err := decode([]byte(raw), &d); err != nil {
+		t.Fatal(err)
+	}
+	var text string
+	if json.Unmarshal(d.Meetings[0].Summary, &text) != nil || text != original || string(d.Meetings[1].Summary) != `""` {
+		t.Fatal("changed literal text or included empty notice")
+	}
+}

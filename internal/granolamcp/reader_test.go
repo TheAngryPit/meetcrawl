@@ -34,27 +34,12 @@ func stub(t *testing.T, status string) caller {
 				x = map[string]any{"meetings": []any{map[string]any{"id": "a", "duplicate_recordings": map[string]any{"other_ids": []string{"b"}}}}, "completion_status": "complete"}
 			}
 		case "get_meetings":
-			id := args.(map[string]any)["meeting_ids"].([]string)[0]
-			x = map[string]any{"meetings": []any{map[string]any{"id": id, "title": "Synthetic", "summary": "summary", "meeting_at": "2026-01-03T00:00:00Z", "private_notes": "secret", "url": "https://secret"}}}
-		case "get_meeting_transcript":
-			a := args.(map[string]any)
-			if status == "pending" {
-				x = map[string]any{"transcript": nil, "transcript_unavailable": "transcript_pending"}
-				break
+			ids := args.(map[string]any)["meeting_ids"].([]string)
+			rows := []any{}
+			for _, id := range ids {
+				rows = append(rows, map[string]any{"id": id, "title": "Synthetic", "summary": "summary", "meeting_at": "2026-01-03T00:00:00Z", "private_notes": "secret", "url": "https://secret"})
 			}
-			if status == "none" {
-				x = map[string]any{"transcript": nil, "transcript_unavailable": "no_transcript"}
-				break
-			}
-			if a["offset"] == 0 {
-				x = map[string]any{"transcript": "Hello ", "truncated": true, "next_offset": 6, "transcript_version": "v1"}
-			} else {
-				version := "v1"
-				if status == "changed" {
-					version = "v2"
-				}
-				x = map[string]any{"transcript": "world", "truncated": false, "transcript_version": version}
-			}
+			x = map[string]any{"meetings": rows}
 		default:
 			t.Fatalf("unexpected method %s", tool)
 		}
@@ -65,27 +50,15 @@ func stub(t *testing.T, status string) caller {
 func TestReadSynthetic(t *testing.T) {
 	now := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 	rows, err := read(t.Context(), stub(t, "ok"), now)
-	if err != nil || len(rows) != 2 || rows[0].ID == rows[1].ID || rows[0].Transcript != "Hello world" || strings.Contains(fmt.Sprint(rows), "secret") {
+	if err != nil || len(rows) != 2 || rows[0].ID == rows[1].ID || rows[0].Summary != "summary" || strings.Contains(fmt.Sprint(rows), "secret") {
 		t.Fatalf("rows=%+v err=%v", rows, err)
 	}
 	again, err := read(t.Context(), stub(t, "ok"), now)
 	if err != nil || rows[0].ID != again[0].ID {
 		t.Fatal("identity is unstable")
 	}
-	for _, tc := range []struct {
-		status       string
-		bad, pending bool
-	}{{"incomplete", true, false}, {"changed", true, false}, {"pending", false, true}, {"none", false, false}} {
-		rows, err := read(t.Context(), stub(t, tc.status), now)
-		if tc.bad {
-			if !errors.Is(err, ErrIncomplete) {
-				t.Fatalf("%s: %v", tc.status, err)
-			}
-			continue
-		}
-		if err != nil || len(rows) != 2 || rows[0].Pending != tc.pending {
-			t.Fatalf("%s: %+v %v", tc.status, rows, err)
-		}
+	if rows, err := read(t.Context(), stub(t, "incomplete"), now); !errors.Is(err, ErrIncomplete) || len(rows) > 0 {
+		t.Fatalf("rows=%v err=%v", rows, err)
 	}
 }
 func TestConfigStrict(t *testing.T) {
@@ -198,9 +171,9 @@ func TestMCPorterCachedOAuthSynthetic(t *testing.T) {
 	}
 }
 
-func TestRejectsIncompleteListingsAndTranscriptPages(t *testing.T) {
+func TestRejectsIncompleteListings(t *testing.T) {
 	now := time.Now()
-	for _, scenario := range []string{"missing-status", "repeated-cursor", "missing-id", "missing-version", "bad-offset", "unavailable"} {
+	for _, scenario := range []string{"missing-status", "repeated-cursor", "missing-id", "unavailable", "missing-summary", "missing-meeting", "duplicate", "unknown-omitted"} {
 		t.Run(scenario, func(t *testing.T) {
 			base := stub(t, "ok")
 			fake := func(ctx context.Context, tool string, args, out any) error {
@@ -216,12 +189,16 @@ func TestRejectsIncompleteListingsAndTranscriptPages(t *testing.T) {
 						return ErrUnavailable
 					}
 				}
-				if tool == "get_meeting_transcript" {
+				if tool == "get_meetings" {
 					switch scenario {
-					case "missing-version":
-						return decode([]byte(`{"transcript":"prefix","truncated":true,"next_offset":2}`), out)
-					case "bad-offset":
-						return decode([]byte(`{"transcript":"prefix","truncated":true,"next_offset":0,"transcript_version":"v1"}`), out)
+					case "missing-summary":
+						return decode([]byte(`{"meetings":[{"id":"a"},{"id":"b","summary":"ok"}]}`), out)
+					case "missing-meeting":
+						return decode([]byte(`{"meetings":[{"id":"a","summary":"ok"}]}`), out)
+					case "duplicate":
+						return decode([]byte(`{"meetings":[{"id":"a","summary":"ok"},{"id":"a","summary":"ok"}]}`), out)
+					case "unknown-omitted":
+						return decode([]byte(`{"meetings":[{"id":"a","summary":"ok"}],"omitted_meetings":["other"]}`), out)
 					}
 				}
 				return base(ctx, tool, args, out)
@@ -249,7 +226,6 @@ case "$2" in
  granola.get_account_info) printf '%s' '{"email":"synthetic@example.test"}' ;;
  granola.search_meetings) printf '%s' '{"meetings":[{"id":"one"}],"completion_status":"complete"}' ;;
  granola.get_meetings) printf '%s' '{"meetings":[{"id":"one","title":"Synthetic","summary":"summary"}]}' ;;
- granola.get_meeting_transcript) printf '%s' '{"transcript":"transcript","truncated":false}' ;;
  *) exit 1 ;;
 esac
 `
@@ -258,8 +234,10 @@ esac
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GRANOLA_MCP_CONFIG", config)
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	got, err := Read(t.Context())
-	if err != nil || len(got) != 1 || got[0].Summary != "summary" || got[0].Transcript != "transcript" {
+	if err != nil || len(got) != 1 || got[0].Summary != "summary" {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -279,4 +257,140 @@ func TestAccountChangeAbortsObservation(t *testing.T) {
 	if rows, err := read(t.Context(), changed, time.Now()); !errors.Is(err, ErrIncomplete) || len(rows) > 0 {
 		t.Fatal("mixed accounts accepted")
 	}
+}
+
+func TestDetailQuotaResumesWithoutRefetching(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	p := progressOps{loadProgress, saveProgress, clearProgress}
+	detailCalls := 0
+	searchCalls := 0
+	fake := func(ctx context.Context, tool string, args, out any) error {
+		var x any
+		switch tool {
+		case "get_account_info":
+			x = map[string]any{"email": "synthetic@example.test"}
+		case "search_meetings":
+			searchCalls++
+			meetings := make([]any, 101)
+			for i := range meetings {
+				meetings[i] = map[string]any{"id": fmt.Sprintf("id-%03d", i)}
+			}
+			x = map[string]any{"meetings": meetings, "completion_status": "complete"}
+		case "get_meetings":
+			detailCalls++
+			items := []any{}
+			for _, id := range args.(map[string]any)["meeting_ids"].([]string) {
+				items = append(items, map[string]any{"id": id, "summary": "synthetic", "title": "synthetic"})
+			}
+			x = map[string]any{"meetings": items}
+		default:
+			t.Fatalf("unexpected call %s", tool)
+		}
+		raw, _ := json.Marshal(x)
+		return json.Unmarshal(raw, out)
+	}
+	now := time.Now()
+	if rows, err := collect(t.Context(), fake, now, p); !errors.Is(err, ErrQuota) || len(rows) != 0 || detailCalls != 10 {
+		t.Fatalf("rows=%d err=%v calls=%d", len(rows), err, detailCalls)
+	}
+	cached, err := loadProgress(scopeID("synthetic@example.test"))
+	if err != nil || len(cached) != 100 {
+		t.Fatalf("staged=%d %v", len(cached), err)
+	}
+	for id := range cached {
+		if !strings.HasPrefix(id, "mcp:") || strings.Contains(id, "id-") {
+			t.Fatal("cache contains raw ID")
+		}
+	}
+	rows, err := collect(t.Context(), fake, now, p)
+	if err != nil || len(rows) != 101 || detailCalls != 11 || searchCalls != 2 {
+		t.Fatalf("rows=%d err=%v detail=%d listings=%d", len(rows), err, detailCalls, searchCalls)
+	}
+	cached, err = loadProgress(scopeID("synthetic@example.test"))
+	if err != nil || len(cached) != 0 {
+		t.Fatalf("cache retained %v %v", cached, err)
+	}
+}
+
+func TestBatchOmissionsAndEmptySummary(t *testing.T) {
+	calls := 0
+	fake := func(ctx context.Context, tool string, args, out any) error {
+		var x any
+		switch tool {
+		case "get_account_info":
+			x = map[string]any{"email": "synthetic@example.test"}
+		case "search_meetings":
+			x = map[string]any{"meetings": []any{map[string]any{"id": "a"}, map[string]any{"id": "b"}}, "completion_status": "complete"}
+		case "get_meetings":
+			calls++
+			if calls == 1 {
+				x = map[string]any{"meetings": []any{map[string]any{"id": "a", "summary": nil}}, "omitted_meetings": []any{"b"}}
+			} else {
+				x = map[string]any{"meetings": []any{map[string]any{"id": "b", "summary": "ok"}}}
+			}
+		default:
+			t.Fatalf("unexpected %s", tool)
+		}
+		raw, _ := json.Marshal(x)
+		return json.Unmarshal(raw, out)
+	}
+	rows, err := read(t.Context(), fake, time.Now())
+	if err != nil || len(rows) != 2 || rows[0].Summary != "" || rows[1].Summary != "ok" || calls != 2 {
+		t.Fatalf("rows=%+v calls=%d err=%v", rows, calls, err)
+	}
+}
+
+func TestDetailFailureKeepsCompletedBatch(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	p := progressOps{loadProgress, saveProgress, clearProgress}
+	calls := 0
+	fail := true
+	fake := func(ctx context.Context, tool string, args, out any) error {
+		var x any
+		switch tool {
+		case "get_account_info":
+			x = map[string]any{"email": "synthetic@example.test"}
+		case "search_meetings":
+			meetings := make([]any, 11)
+			for i := range meetings {
+				meetings[i] = map[string]any{"id": fmt.Sprintf("id-%02d", i)}
+			}
+			x = map[string]any{"meetings": meetings, "completion_status": "complete"}
+		case "get_meetings":
+			calls++
+			if calls == 2 && fail {
+				return ErrUnavailable
+			}
+			meetings := []any{}
+			for _, id := range args.(map[string]any)["meeting_ids"].([]string) {
+				meetings = append(meetings, map[string]any{"id": id, "summary": "summary"})
+			}
+			x = map[string]any{"meetings": meetings}
+		default:
+			t.Fatalf("unexpected %s", tool)
+		}
+		raw, _ := json.Marshal(x)
+		return json.Unmarshal(raw, out)
+	}
+	if _, err := collect(t.Context(), fake, time.Now(), p); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err=%v", err)
+	}
+	cached, err := loadProgress(scopeID("synthetic@example.test"))
+	if err != nil || len(cached) != 10 {
+		t.Fatalf("cached=%d err=%v", len(cached), err)
+	}
+	fail = false
+	rows, err := collect(t.Context(), fake, time.Now(), p)
+	if err != nil || len(rows) != 11 || calls != 3 {
+		t.Fatalf("rows=%d err=%v calls=%d", len(rows), err, calls)
+	}
+}
+
+func read(ctx context.Context, call caller, now time.Time) ([]Meeting, error) {
+	p := progressOps{func(string) (map[string]Meeting, error) { return map[string]Meeting{}, nil }, func(string, map[string]Meeting) error { return nil }, func(string) error { return nil }}
+	return collect(ctx, call, now, p)
 }

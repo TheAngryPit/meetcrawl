@@ -302,9 +302,11 @@ export GRANOLA_MCP_CONFIG="$HOME/.config/granola-mcp.json"
 mcporter auth granola --config "$GRANOLA_MCP_CONFIG"
 ```
 
-Sync uses cached credentials and never opens a login prompt. Repeat authorization if access expires. The reader calls `get_account_info`, `search_meetings`, `get_meetings` and `get_meeting_transcript`. It rescans the window on every run, including pending work. Empty listings, incomplete pages, pending transcripts, changes of account and unsupported responses stop the scan. Retry after the problem clears. Older archived records survive a narrower window. The ten-minute scan timeout can affect large accounts.
+Sync uses cached credentials. Repeat authorization if access expires. The reader calls `get_account_info`, `search_meetings` and `get_meetings`. The [Basic tool limits](https://docs.granola.ai/help-center/sharing/integrations/mcp) exclude transcript tools and normally allow ten detail requests per hour. This reader requests up to ten meetings at a time and makes at most ten detail calls per run. Both crawlers share the provider's quota when connected to the same account.
 
-The archive stores an account-scoped ID, title, meeting time, summary and available transcript. It excludes the separate private-notes field, attachment downloads and authentication data. Text itself can still contain private information. The JSON response contract and OAuth cache were tested with synthetic data. Live server schemas, token renewal and historical completeness remain unverified.
+A scan lists the rolling window and checks the account again before accepting results. If the quota runs out, retry after an hour. Partial batches are stored as sensitive plaintext under `granola-mcp-progress` in the user's private cache, keyed by account. They are outside the archive and backup. A retry lists the window again and uses saved summaries only for IDs still present. A resumed result can include older text until the next fresh scan. The cache is ignored after seven days and cleared after a complete read. Delete the progress file to restart a damaged or stale batch. Empty or incomplete listings and unexpected schemas stop the scan. A record with an explicitly empty summary counts as skipped.
+
+The archive stores an account-scoped ID, title, meeting time and summary. The reader excludes separate private notes, attachments, transcripts and credentials. Text itself can still contain private information. Tests used synthetic JSON responses and a synthetic OAuth cache. The live response format and token renewal remain unverified.
 
 ```sh
 meetcrawl sync --source granola-mcp

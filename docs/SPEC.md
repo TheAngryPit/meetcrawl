@@ -171,7 +171,7 @@ Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv
 
 ### Granola MCP
 
-The [Basic reader](../README.md#granola-basic-through-mcp) uses an explicit source and dedicated SQLite archive. It validates account identity, follows cursors and duplicate recording IDs, and requires version consistency across transcript pages. Revisions hash the retained JSON fields. A summary-only response cannot replace a captured transcript. Scans are read-only and use cached authorization.
+The [Basic reader](../README.md#granola-basic-through-mcp) uses an explicit source and dedicated SQLite archive. It validates account identity, follows cursors and duplicate recording IDs, and batches summary requests within the Basic quota. Revisions hash the retained JSON fields. The Basic reader never calls paid transcript tools. Scans are read-only and use cached authorization.
 
 ### Meeting export directories
 

@@ -1,4 +1,3 @@
-"""Granola MCP proof using an isolated CLI client that never opens a socket."""
 import json
 import os
 from pathlib import Path
@@ -23,24 +22,30 @@ if tool == "granola.get_account_info":
     reply = dict(email="synthetic@example.test")
 elif tool == "granola.search_meetings":
     assert "from_date" in args and "to_date" in args
-    if mode == "partial":
+    if mode == "large":
+        if not args.get("cursor"):
+            reply = dict(meetings=[dict(id=str(i)) for i in range(50)], next_cursor="next")
+        else:
+            reply = dict(meetings=[dict(id=str(i)) for i in range(50,101)], completion_status="complete")
+    elif mode == "partial":
         reply = dict(meetings=[], completion_status="incomplete")
     elif not args.get("cursor"):
         reply = dict(meetings=[], next_cursor="next")
     else:
         reply = dict(meetings=[dict(id="a", duplicate_recordings=dict(other_ids=["b"]))], completion_status="complete")
 elif tool == "granola.get_meetings":
-    mid, = args["meeting_ids"]
-    reply = dict(meetings=[dict(id=mid, title="Synthetic "+mid, meeting_at="2026-01-15T14:00:00Z",
-                 summary="Overview "+mid, private_notes="syntheticprivatemarker", url="https://invalid.test/signedmarker")])
-elif tool == "granola.get_meeting_transcript":
-    if mode == "pending" and args["meeting_id"] == "b":
-        reply = dict(transcript=None, transcript_unavailable="transcript_pending")
-    elif not args["offset"]:
-        reply = dict(transcript="Granolasynth ", truncated=True, next_offset=13, transcript_version="v1")
+    ids = args["meeting_ids"]
+    if mode == "large":
+        assert 1 <= len(ids) <= 10
+        with Path(__file__).with_name("calls").open("a") as log:
+            print(*ids, file=log)
     else:
-        assert args["offset"] == 13 and args["transcript_version"] == "v1"
-        reply = dict(transcript=mode+args["meeting_id"], truncated=False, transcript_version="v1")
+        assert set(ids) == {"a", "b"}
+    reply = dict(meetings=[dict(id=mid, title="Synthetic "+mid, meeting_at="2026-01-15T14:00:00Z",
+                 summary="Granolasynth "+mode+mid, private_notes="syntheticprivatemarker", url="https://invalid.test/signedmarker")
+                 for mid in reversed(ids)])
+    if mode == "missing":
+        reply["meetings"].pop()
 else:
     raise ValueError("unexpected tool")
 print(json.dumps(reply))
@@ -80,7 +85,7 @@ def check(root):
     run("index")
     assert run("search", "Granolasynth")["hits"]
     before = run("status", "--coverage")
-    for failure in ("pending", "partial", "expired"):
+    for failure in ("missing", "partial", "expired"):
         mode.write_text(failure)
         run(*sync, fail=True)
         assert run("status", "--coverage") == before
@@ -107,7 +112,7 @@ def check(root):
     content = [(dest / e["file"]).read_text() for e in entries]
     assert len(entries) == 4, len(entries)
     assert all("syntheticprivatemarker" not in s and "signedmarker" not in s and "@example.test" not in s for s in content)
-    assert {json.loads(s)["transcript"] for s in content} == {"Granolasynth "+v+i for i in "ab" for v in ("first", "second")}
+    assert {json.loads(s)["summary"] for s in content} == {"Granolasynth "+v+i for i in "ab" for v in ("first", "second")}
     env["HOME"] = str(home)
     cfg.write_text(cfg.read_text().replace("rules = []", 'rules = [{source="granola", class="restricted"}]'))
     run("index")
@@ -125,6 +130,16 @@ def check(root):
         proc.stdin.close()
         assert proc.wait(timeout=10) == 0
     assert not reply["result"]["structuredContent"]["hits"]
+    env["GRANOLA_MCP_CONFIG"] = str(config)
+    mode.write_text("large")
+    before = run("status", "--coverage")
+    run(*sync, fail=True)
+    assert run("status", "--coverage") == before
+    calls = root / "calls"
+    assert len(calls.read_text().splitlines()) == 10
+    assert run(*sync)["capture"]["captured"] == 101
+    ids = calls.read_text().split()
+    assert len(ids) == len(set(ids)) == 101
     print("Granola MCP retry, revisions, privacy, scheduled replica and offline restore passed")
 
 

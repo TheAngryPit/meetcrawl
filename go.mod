@@ -5,7 +5,7 @@ go 1.27.1
 toolchain go1.27.5
 
 require (
-	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/openclaw/crawlkit v0.19.1
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/zalando/go-keyring v0.2.9

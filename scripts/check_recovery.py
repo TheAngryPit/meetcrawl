@@ -1,5 +1,6 @@
 """Exercise the packaged CLI against synthetic sources and a fresh home."""
 from meeting_exports import meeting_exports
+from check_granola_mcp import mcp_call, synthetic_client
 import base64
 import hashlib
 import json
@@ -12,11 +13,11 @@ import sys
 import tempfile
 
 
-def run(home, *args, fail=False):
+def run(home, *args, fail=False, extra_env=None):
     home.mkdir(exist_ok=True)
     proc = subprocess.run(
         [sys.argv[1], "--json", *args],
-        env={"HOME": str(home), "PATH": os.environ["PATH"]},
+        env={"HOME": str(home), "PATH": os.environ["PATH"], **(extra_env or {})},
         text=True, capture_output=True, check=False,
     )
     assert (proc.returncode != 0) == fail, (args, proc.stderr)
@@ -137,6 +138,11 @@ def check_all_sources(root):
                    "fathom", "krisp", "circleback", "tldv", "pocket", "zoom", "teams", "otter"):
         folder = "gdrive" if source == "gmeet" else source
         run(live, "sync", "--source", source, "--fixture", str(fixtures / folder / "supported"))
+    client = root / "client"
+    client.mkdir()
+    env = synthetic_client(client)
+    (client / "mode").write_text("first")
+    assert run(live, "sync", "--source", "granola-mcp", extra_env=env)["capture"]["captured"] == 2
     imports = meeting_exports(root)
     for name, folder in imports.items():
         cmd = ("sync", "--source", name)
@@ -186,16 +192,15 @@ def check_all_sources(root):
     run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
     report = coverage(live)
     assert len(report) == 18 and report == coverage(fresh)
-    assert report.pop("granola-mcp")["local"] is None
-    assert sum(p["local"]["artifacts"] for p in report.values()) == 24
-    assert sum(p["local"]["originals"]["rows"] for p in report.values()) == 23
+    assert sum(p["local"]["artifacts"] for p in report.values()) == 26
+    assert sum(p["local"]["originals"]["rows"] for p in report.values()) == 25
     for name, row in report.items():
         state = "not_scanned" if name in media else "unsupported"
         if name in recordings:
             state = "partial" if name == "otter" else "complete"
         assert row["file_scan"]["state"] == state, row
         local = row["local"]
-        assert local["records"] == {"openwhispr": 1, "gmeet": 2, "export-file": 4}.get(name, 1)
+        assert local["records"] == {"openwhispr": 1, "gmeet": 2, "granola-mcp": 2, "export-file": 4}.get(name, 1)
         assert local["records"] == local["last_sync"]["captured"]
         skipped = int(name in ("otter", "openclaw"))
         assert local["last_sync"]["listed"] == local["records"] + skipped
@@ -203,7 +208,9 @@ def check_all_sources(root):
         assert row["index"]["matched"] == local["artifacts"] and not row["index"]["stale"]
         assert not local["originals"]["invalid"] and not local["originals"]["missing"]
     databases = list(live.rglob("*.db"))
-    assert len(databases) == 19
+    assert len(databases) == len(report) + 2
+    archived = []
+    prefixes = {"whisp": "openwhispr", "export": "export-file", "fireflyes": "fireflies"}
     for db in databases:
         if db.name == "meetcrawl.db":
             continue
@@ -211,21 +218,33 @@ def check_all_sources(root):
         if db.name != "reads.db":
             tables.append("originals")
             with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
-                originals = conn.execute("select content, content_hash from originals").fetchall()
+                originals = conn.execute("select content, content_hash, source_id, source_revision from originals").fetchall()
                 assert originals, db.name
-                for data, digest in originals:
+                for data, digest, source_id, revision in originals:
                     assert hashlib.sha256(data).hexdigest() == digest, db.name
+                    prefix = db.name.removesuffix("crawl.db")
+                    archived.append((prefixes.get(prefix, prefix), source_id, revision, digest))
         for table in tables:
-            assert rows(fresh, db.name, table) == rows(live, db.name, table)
-    for name in ("openwhispr", "granola", "krisp", "pocket", "fathom"):
+            assert rows(fresh, db.name, table) == rows(live, db.name, table), (db.name, table)
+    exported = []
+    for name, row in report.items():
         target = root.resolve() / (name + "-export")
-        run(fresh, "backup", "export", "--source", name, "--out", str(target))
+        run(fresh, "backup", "export", "--source", name, "--out", target)
         entries = json.loads((target / "manifest.json").read_text())
-        assert [(target / e["file"]).read_bytes() for e in entries].count(recordings[name]) == 1, name
+        originals = [entry for entry in entries if entry["kind"] == "original"]
+        assert len(originals) == row["local"]["originals"]["rows"], name
+        for entry in entries:
+            data = (target / entry["file"]).read_bytes()
+            assert hashlib.sha256(data).hexdigest() == entry["sha256"], name
+            if entry["kind"] == "original":
+                exported.append((name, entry["source_id"], entry["source_revision"], entry["sha256"]))
+        if name in recordings:
+            assert [(target / e["file"]).read_bytes() for e in entries].count(recordings[name]) == 1, name
+    assert sorted(archived) == sorted(exported)
+    assert run(fresh, "search", "Granolasynth")["hits"]
     for name in imports:
         assert run(fresh, "search", name.split("-")[0] + "synthetic")["hits"]
         target = root.resolve() / (name + "-export")
-        run(fresh, "backup", "export", "--source", name, "--out", target)
         entry, = json.loads((target / "manifest.json").read_text())
         content = (target / entry["file"]).read_bytes()
         if name == "openclaw":
@@ -238,12 +257,10 @@ def check_all_sources(root):
     for name in ("zoom", "teams", "otter"):
         assert run(fresh, "search", name + "synthetic")["hits"]
         target = root.resolve() / (name + "-export")
-        run(fresh, "backup", "export", "--source", name, "--out", str(target))
         entries = json.loads((target / "manifest.json").read_text())
         assert len(entries) == 2, entries
         for entry in entries:
             data = (target / entry["file"]).read_bytes()
-            assert hashlib.sha256(data).hexdigest() == entry["sha256"]
             if entry["kind"] == "recording":
                 assert data == recordings[name]
             else:
@@ -260,6 +277,21 @@ def check_all_sources(root):
     run(fresh, "index", "--reuse-calendar")
     for table in ("meetings", "meeting_contents", "content_sources", "meeting_fidelities"):
         assert rows(fresh, "meetcrawl.db", table) == rows(live, "meetcrawl.db", table)
+
+    def visible():
+        env = {"HOME": str(fresh), "PATH": os.environ["PATH"]}
+        return mcp_call(sys.argv[1], env, "list_meetings", {"limit": 50.0})["meetings"] or []
+
+    expected = len(rows(fresh, "meetcrawl.db", "meetings"))
+    assert len(visible()) == expected > 0
+    rules = ['{source="' + ("gmeet-gemini" if name == "gmeet" else name) + '", class="restricted"}'
+             for name in report]
+    restored, = fresh.rglob("meetcrawl/config.toml")
+    restored.write_text(restored.read_text().replace("rules = []", "rules = [" + ", ".join(rules) + "]"))
+    run(fresh, "index", "--reuse-calendar")
+    assert not visible()
+    assert len(rows(fresh, "meetcrawl.db", "meetings")) == expected
+    print(f"Restored {len(report)} sources, {len(exported)} originals and {expected} meetings. Restricted MCP list empty.")
 
 
 def check_segment_edits(root):

@@ -21,6 +21,7 @@ type ConfigView interface {
 	ExportFileArchiveDB() string
 	GrainArchiveDB() string
 	GranolaArchiveDB() string
+	GranolaMCPArchiveDB() string
 	FirefliesArchiveDB() string
 	FathomArchiveDB() string
 	KrispArchiveDB() string
@@ -30,6 +31,10 @@ type ConfigView interface {
 	ZoomArchiveDB() string
 	TeamsArchiveDB() string
 	OtterArchiveDB() string
+	OpenClawArchiveDB() string
+	ForesightArchiveDB() string
+	ChatGPTMeetingsArchiveDB() string
+
 	ZoomConfig() (tokenRef, from, to string)
 	TeamsConfig() (tokenRef string, meetingIDs []string)
 	OtterTokenRef() string

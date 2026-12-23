@@ -52,7 +52,8 @@ func OpenMedia(ctx context.Context, location, provider string) (*http.Response, 
 		return nil, errMedia
 	}
 	host := strings.ToLower(u.Hostname())
-	allowed := provider == "otter" && strings.HasSuffix(host, ".otter.ai") ||
+	allowed := provider == "fathom" && host == "media.fathom.ai" ||
+		provider == "otter" && strings.HasSuffix(host, ".otter.ai") ||
 		provider == "grain" && strings.HasSuffix(host, ".grain.com") ||
 		provider == "fireflies" && strings.HasSuffix(host, ".fireflies.ai") ||
 		provider == "tldv" && strings.HasSuffix(host, ".tldv.io") ||

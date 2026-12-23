@@ -9,6 +9,7 @@ import (
 )
 
 type Adapter struct {
+	SourceDir      string
 	Config         wconfig.Config
 	SourceDB       string
 	CrawlerVersion string

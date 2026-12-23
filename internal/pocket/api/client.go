@@ -15,6 +15,12 @@ type Client interface {
 	TranscriptItems(ctx context.Context, meetingID string) ([]TranscriptItem, error)
 }
 
+// AudioClient is separate from transcript ingestion so existing clients do not
+// need audio support.
+type AudioClient interface {
+	AudioURL(context.Context, string) (string, error)
+}
+
 type Deps struct {
 	Secrets   secret.Provider
 	APIKeyRef string

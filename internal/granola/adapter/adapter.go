@@ -10,6 +10,8 @@ import (
 )
 
 type Adapter struct {
+	SourceDir      string
+	IncludePrivate bool
 	Config         gconfig.Config
 	FixtureDir     string
 	CrawlerVersion string

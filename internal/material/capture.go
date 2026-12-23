@@ -83,6 +83,7 @@ const (
 )
 
 type Report struct {
+	Scope           string `json:"scope,omitempty"`
 	MetadataTracked bool   `json:"metadata_tracked,omitempty"`
 	Tracked         bool   `json:"tracked,omitempty"`
 	State           string `json:"state"`
@@ -107,6 +108,12 @@ type Capture struct {
 	report Report
 }
 
+type scopeKey struct{}
+
+func WithFileScope(ctx context.Context, scope string) context.Context {
+	return context.WithValue(ctx, scopeKey{}, scope)
+}
+
 func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, error) {
 	if _, _, err := loadManifest(ctx, db); err != nil {
 		return Report{}, err
@@ -123,7 +130,12 @@ func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, e
 			return Report{}, err
 		}
 	}
-	res, err := db.ExecContext(ctx, `insert into file_runs(started_at,detail) values(?, '{"state":"unfinished","tracked":true,"metadata_tracked":true}')`, time.Now().UTC().Format(time.RFC3339Nano))
+	scope, _ := ctx.Value(scopeKey{}).(string)
+	initial, err := json.Marshal(Report{Scope: scope, State: "unfinished", Tracked: true, MetadataTracked: true})
+	if err != nil {
+		return Report{}, err
+	}
+	res, err := db.ExecContext(ctx, "insert into file_runs(started_at,detail) values(?,?)", time.Now().UTC().Format(time.RFC3339Nano), string(initial))
 	if err != nil {
 		return Report{}, err
 	}
@@ -137,6 +149,7 @@ func Run(ctx context.Context, db *sql.DB, visit func(*Capture) error) (Report, e
 		err = ctx.Err()
 	}
 	r := c.report
+	r.Scope = scope
 	r.State = "complete"
 	if r.Unavailable > 0 {
 		r.State = "partial"

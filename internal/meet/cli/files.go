@@ -18,10 +18,25 @@ type fileAdapter interface {
 }
 
 func runFiles(ctx context.Context, w io.Writer, g GlobalFlags, deps registry.Deps, name registry.Name, opts registry.SyncOptions) error {
-	if (name == "export-file") != (opts.SourceDir != "") {
-		return reportError(w, g, errors.New("--source-dir is required for export-file and is only valid for local files"))
-	}
 	entry, _ := registry.EntryFor(name)
+	if opts.SourceDir != "" && opts.FixtureDir != "" {
+		return reportError(w, g, errors.New("file sync cannot combine a directory and fixture"))
+	}
+	if entry.FileDirectory && entry.FileFixtures && opts.SourceDir == "" {
+		scope := "Krisp API notes"
+		if name == "granola" {
+			scope = "Granola API summaries and images"
+			if opts.IncludePrivate {
+				scope += " and private notes"
+			}
+		}
+		if opts.FixtureDir != "" {
+			scope += " (fixture)"
+		}
+		ctx = material.WithFileScope(ctx, scope)
+	} else if entry.FileDirectory != (opts.SourceDir != "") {
+		return reportError(w, g, errors.New("--source-dir is required only for local file sources"))
+	}
 	if opts.FixtureDir != "" && !entry.FileFixtures {
 		return reportError(w, g, errors.New("invalid or unsupported file fixture"))
 	}

@@ -64,7 +64,11 @@ An explicit `backup --replica-dir DIR` attempts all local snapshots, including p
 
 The gmeet file pass recursively lists configured Drive roots, deduplicates by Drive ID and captures only `video/mp4` with download permission. It verifies size and the MP4 signature, then checks the Drive SHA-256 digest or rereads the version at EOF when no digest is available. Drive IDs and versions identify the originals independently of Calendar. An incomplete listing fails the pass even when other folders succeed. Counts cover visible files in scope and cannot establish the number of meetings.
 
-An adapter can implement `SyncFiles` for an explicit, independent `sync --source NAME --files` run. The export-file adapter requires a dedicated `--source-dir`. It reads regular media, image and PDF files at the top level, rejects links and checks signatures. File-only records are valid. They create no text, index identity or MCP tool. Capturing existing files does not record or transcribe audio.
+An adapter can implement `SyncFiles` for an explicit, independent `sync --source NAME --files` run. For folder scans, OpenWhispr, Krisp, Granola and export-file each require a dedicated `--source-dir`. The shared scanner reads regular media, image and PDF files at the top level, rejects links and checks signatures. File-only records are valid. They create no text, index identity or MCP tool. Capturing existing files does not record or transcribe audio.
+
+[Fathom](https://developers.fathom.ai/api-reference/recordings/request-a-download) generates temporary downloads without a destination. Polls check both recording and download IDs. [Pocket](https://docs.heypocketai.com/docs/api/recordings/get-audio-download-url) returns temporary audio links. Its success schema needs live confirmation. Only the API host receives credentials. The optional schedule runs explicitly selected file passes before backup, reports incomplete attempts and retries on subsequent runs. Folder scans cover only supplied files and make no claim about unavailable provider media.
+
+Krisp additionally reads TXT and Markdown and one level of Local Folder meeting subdirectories. API passes require an explicit `--cloud` instead of a folder. [Krisp](https://meeting-api-docs.krisp.ai/reference/get_meetings-id) saves the notes tree. [Granola](https://docs.granola.ai/api-reference/get-note) saves summaries, photos, screenshots and optionally private Markdown. The latest file report distinguishes local and API coverage. Transcript sync remains independent.
 
 The adapter supplies typed metadata and bytes, never instructions to follow links from meeting content. A private unlinked temporary file holds at most 16 GiB while the importer checks length and SHA-256. A transaction commits one object in 256 KiB chunks and a reference keyed by source ID, asset ID, revision and digest. Files share objects within a source archive. A later error preserves earlier commits. File attempts have separate counts, including unavailable and invalid items. An interrupted run stays unfinished. Older archives have unknown file coverage.
 
@@ -76,7 +80,7 @@ Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv
 
 **Adapter vs core boundary.** Anything that links or spans more than one source—calendar enrichment, meeting identity, cross-source dedup—lives in core (`meetcrawl index`, `internal/index`, `internal/calendar`), never inside a source adapter. Adapters only read their own source and write their private archive.
 
-**CLI (`meetcrawl`).** Commands: `init`, `doctor`, `sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter` (`all` syncs each source that is set up and skips the rest with a reason; it exits non-zero only when a source that is set up fails, and it takes no per-source flags. A source is set up when its OpenWhispr database or export `source_dir` exists, the Google OAuth token exists, or its API key resolves from the secret provider. The manifest `sync` command runs `meetcrawl sync --json --source all`, which is what crawlkit's scheduler runs), `index`, `status`, `search`, `metadata --json`, `mcp`, `auth` (gmeet OAuth). `--json` goes before the command. New sources ship by registering one adapter in the registry (no new binary; index and MCP unchanged).
+**CLI (`meetcrawl`).** Commands: `init`, `doctor`, `sync --source all|openwhispr|gmeet|export-file|grain|granola|fireflies|fathom|krisp|circleback|tldv|pocket|zoom|teams|otter|openclaw|foresight|chatgpt-meetings|granola-mcp` (`all` syncs each source that is set up and skips the rest with a reason; it exits non-zero only when a source that is set up fails, and it takes no per-source flags. A source is set up when its OpenWhispr database or export `source_dir` exists, the Google OAuth token exists, or its API key resolves from the secret provider. The manifest `sync` command runs `meetcrawl sync --json --source all`, which is what crawlkit's scheduler runs), `index`, `status`, `search`, `metadata --json`, `mcp`, `auth` (gmeet OAuth). `--json` goes before the command. New sources ship by registering one adapter in the registry (no new binary; index and MCP unchanged).
 
 **Local coverage.** `status --coverage` compares current source records with indexed links using source, artifact ID, revision, content hash and provenance hash. It streams original checksums, reports unavailable counts as null and exposes only aggregates to the owner. Successful syncs store listing counts in `sync_runs.detail` as JSON in the same transaction as the artifacts and originals. Legacy detail strings do not imply zero omissions. Listing scope is the records returned by each adapter, never a provider-wide completeness guarantee.
 
@@ -164,6 +168,14 @@ Every phase adapter (grain, granola, fireflies, fathom, krisp, circleback, tl;dv
 - `meetcrawl sync --source pocket --fixture <dir>` replays synthetic list/transcript fixtures (`testdata/fixtures/pocket/`); CI and proof never call the live API.
 <!-- SPEC-FLAG: pocket-empty-account-fails-closed-2026-10-12 -->
 - Live or fixture sync with zero recordings fails closed (`no pocket recordings returned`), same as other REST phase adapters when the remote list is empty. A successful empty sync (zero artifacts, exit OK) is not specified today.
+
+### Granola MCP
+
+The [Basic reader](../README.md#granola-basic-through-mcp) uses an explicit source and dedicated SQLite archive. It validates account identity, follows cursors and duplicate recording IDs, and batches summary requests within the Basic quota. Revisions hash the retained JSON fields. The Basic reader never calls paid transcript tools. Scans are read-only and use cached authorization.
+
+### Meeting export directories
+
+[Local meeting exports](../README.md#local-meeting-exports) require an explicit source directory. Use one private archive per source and hash the preserved bytes for revision tracking. Foresight uses the filename digest, OpenClaw uses a digest of session ID and start time, and ChatGPT Meetings uses the durable private note ID. The scheduled job reuses the same import contract. It cannot certify upstream freshness or completeness.
 
 ### Zoom, Teams and Otter
 

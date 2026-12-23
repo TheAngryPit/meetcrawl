@@ -308,7 +308,11 @@ func TestDetailQuotaResumesWithoutRefetching(t *testing.T) {
 			detailCalls++
 			items := []any{}
 			for _, id := range args.(map[string]any)["meeting_ids"].([]string) {
-				items = append(items, map[string]any{"id": id, "summary": "synthetic", "title": "synthetic"})
+				summary := ""
+				if id == "id-100" {
+					summary = "synthetic"
+				}
+				items = append(items, map[string]any{"id": id, "summary": summary, "title": "synthetic"})
 			}
 			x = map[string]any{"meetings": items}
 		default:
@@ -331,7 +335,7 @@ func TestDetailQuotaResumesWithoutRefetching(t *testing.T) {
 		}
 	}
 	rows, err := collect(t.Context(), fake, now, p)
-	if err != nil || len(rows) != 101 || detailCalls != 11 || searchCalls != 2 {
+	if err != nil || len(rows) != 101 || rows[100].Summary != "synthetic" || detailCalls != 11 || searchCalls != 2 {
 		t.Fatalf("rows=%d err=%v detail=%d listings=%d", len(rows), err, detailCalls, searchCalls)
 	}
 	cached, err = loadProgress(scopeID("synthetic@example.test"))

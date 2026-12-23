@@ -64,13 +64,18 @@ func Read(ctx context.Context, persist func([]Meeting) error) error {
 	if err != nil {
 		return err
 	}
-	if err := persist(rows); err != nil {
-		return err
+	archiveErr := persist(rows)
+	if archiveErr != nil {
+		for _, m := range rows {
+			if strings.TrimSpace(m.Summary) != "" {
+				return archiveErr
+			}
+		}
 	}
 	if err := clearProgress(scope); err != nil {
 		return ErrUnavailable
 	}
-	return nil
+	return archiveErr
 }
 
 func validateConfig(path string) error {
@@ -357,7 +362,7 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 	}
 	sort.Strings(sorted)
 	for id, m := range cached {
-		if !valid[id] || m.ID != id || strings.TrimSpace(m.Summary) == "" {
+		if !valid[id] || m.ID != id {
 			delete(cached, id)
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -304,6 +305,10 @@ func captureLocalFile(root *os.Root, entry fs.DirEntry, identity string, allowTe
 		}
 		return nil
 	}
+	asset := "original"
+	if folder := filepath.Dir(identity); folder != "." {
+		asset = "folder:" + url.PathEscape(folder)
+	}
 	if format.contentType == "text/plain" {
 		if info.Size() > 16<<20 {
 			sink.Skip(material.Invalid)
@@ -314,7 +319,7 @@ func captureLocalFile(root *os.Root, entry fs.DirEntry, identity string, allowTe
 			sink.Skip(material.Invalid)
 			return nil
 		}
-		return sink.Add(material.File{SourceID: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(filepath.ToSlash(identity)))), AssetID: "original", Revision: info.ModTime().UTC().Format(time.RFC3339Nano), Name: name, ContentType: format.contentType, Kind: format.kind, Size: info.Size()}, bytes.NewReader(data))
+		return sink.Add(material.File{SourceID: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(filepath.ToSlash(identity)))), AssetID: asset, Revision: info.ModTime().UTC().Format(time.RFC3339Nano), Name: name, ContentType: format.contentType, Kind: format.kind, Size: info.Size()}, bytes.NewReader(data))
 	}
 	valid, err := format.matches(file, prefix[:n], info.Size())
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -327,7 +332,7 @@ func captureLocalFile(root *os.Root, entry fs.DirEntry, identity string, allowTe
 	}
 	return sink.Add(material.File{
 		SourceID:    fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(filepath.ToSlash(identity)))),
-		AssetID:     "original",
+		AssetID:     asset,
 		Revision:    info.ModTime().UTC().Format(time.RFC3339Nano),
 		Name:        name,
 		ContentType: format.contentType,

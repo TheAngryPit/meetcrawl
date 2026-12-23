@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
-	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -210,23 +210,60 @@ func captureResponse(sink *material.Capture, n NoteSummary, a attachment, resp *
 	captureImage(sink, n, a, resp.Body, resp.ContentLength)
 }
 func captureImage(sink *material.Capture, n NoteSummary, a attachment, reader io.Reader, size int64) {
-	var prefix bytes.Buffer
-	config, format, err := image.DecodeConfig(io.TeeReader(io.LimitReader(reader, 1<<20), &prefix))
-	if err != nil || config.Width != a.Width || config.Height != a.Height {
+	const maxImageBytes int64 = 32 << 20
+	const maxPixels = 20_000_000
+	if size > maxImageBytes {
 		sink.Skip(material.Invalid)
 		return
 	}
-	contentType := map[string]string{"png": "image/png", "jpeg": "image/jpeg", "gif": "image/gif"}[format]
+	tmp, err := os.CreateTemp("", "meetcrawl-image-*")
+	if err != nil {
+		sink.Skip(material.Failed)
+		return
+	}
+	defer tmp.Close()
+	if err = os.Remove(tmp.Name()); err != nil {
+		sink.Skip(material.Failed)
+		return
+	}
+	count, err := io.Copy(tmp, io.LimitReader(reader, maxImageBytes+1))
+	if err != nil || count <= 0 || count > maxImageBytes || size >= 0 && count != size {
+		sink.Skip(material.Invalid)
+		return
+	}
+	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+		sink.Skip(material.Failed)
+		return
+	}
+	cfg, format, err := image.DecodeConfig(tmp)
+	if err != nil || cfg.Width != a.Width || cfg.Height != a.Height || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
+		sink.Skip(material.Invalid)
+		return
+	}
+	contentType := map[string]string{"png": "image/png", "jpeg": "image/jpeg"}[format]
 	if contentType == "" {
 		sink.Skip(material.Unsupported)
+		return
+	}
+	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+		sink.Skip(material.Failed)
+		return
+	}
+	if _, _, err = image.Decode(tmp); err != nil {
+		sink.Skip(material.Invalid)
+		return
+	}
+	if _, err = tmp.Seek(0, io.SeekStart); err != nil {
+		sink.Skip(material.Failed)
 		return
 	}
 	rev := n.UpdatedAt
 	if rev == "" {
 		rev = n.CreatedAt
 	}
-	_ = sink.Add(material.File{SourceID: n.ID, AssetID: a.ID, Revision: rev, Kind: "attachment", ContentType: contentType, Size: size}, io.MultiReader(&prefix, reader))
+	_ = sink.Add(material.File{SourceID: n.ID, AssetID: a.ID, Revision: rev, Kind: "attachment", ContentType: contentType, Size: count}, tmp)
 }
+
 func captureText(sink *material.Capture, n NoteSummary, note noteFiles, includePrivate bool) {
 	rev := n.UpdatedAt
 	if rev == "" {
@@ -249,11 +286,8 @@ func captureText(sink *material.Capture, n NoteSummary, note noteFiles, includeP
 		sink.Skip(material.Unavailable)
 	}
 	if includePrivate {
-		markdown = save("private-notes.md", "text/markdown", note.Private)
-		plain = save("private-notes.txt", "text/plain", note.PrivateText)
-		if !markdown && !plain {
-			sink.Skip(material.Unavailable)
-		}
+		save("private-notes.md", "text/markdown", note.Private)
+		save("private-notes.txt", "text/plain", note.PrivateText)
 	}
 }
 

@@ -57,6 +57,9 @@ def check(root):
     expected = json.loads(next((fixtures / "krisp/supported").glob("notes-*.json")).read_text())
     assert [json.loads(b) for e, b in krisp if e["content_type"] == "application/json"] == [expected["notes"]]
     assert sorted(b for e, b in krisp if e["content_type"] != "application/json") == sorted(wanted)
+    for i in range(2):
+        members = {e["name"]: b for e, b in krisp if e["asset_id"] == f"folder:meeting-{i}"}
+        assert members == {p.name: p.read_bytes() for p in (meetings / f"meeting-{i}").iterdir()}
     assert len({e["source_id"] for e, _ in krisp if e["kind"] == "recording"}) == 2
     saved = export(restored, "granola", root / "granola")
     expected = [note[key].encode() for key in ("summary_markdown", "summary_text", "private_notes_markdown", "private_notes_text")]

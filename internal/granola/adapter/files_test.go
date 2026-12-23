@@ -1,10 +1,13 @@
 package adapter
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/TheAngryPit/meetcrawl/internal/granola/config"
@@ -66,5 +69,42 @@ func TestGranolaFilesRejectLinkedFixtures(t *testing.T) {
 	r, err := a.SyncFiles(context.Background())
 	if err == nil || !r.ListingFailed {
 		t.Fatalf("accepted linked note fixture: %+v %v", r, err)
+	}
+}
+
+func TestCorruptImageAndNullPrivateNotes(t *testing.T) {
+	source := "../../../testdata/fixtures/granola/supported"
+	for _, corrupt := range []bool{false, true} {
+		dir := t.TempDir()
+		for _, name := range []string{"manifest.json", "note-not_synthetic00001.json", "image-not_synthetic00001-att_synthetic.b64"} {
+			b, err := os.ReadFile(filepath.Join(source, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "note-not_synthetic00001.json" {
+				b = bytes.ReplaceAll(b, []byte(`"private_notes_markdown":"Synthetic private note."`), []byte(`"private_notes_markdown":null`))
+				b = bytes.ReplaceAll(b, []byte(`"private_notes_text":"Synthetic private plain."`), []byte(`"private_notes_text":null`))
+			}
+			if name == "image-not_synthetic00001-att_synthetic.b64" && corrupt {
+				b, err = base64.StdEncoding.DecodeString(strings.TrimSpace(string(b)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				b[len(b)-5] ^= 1
+				b = []byte(base64.StdEncoding.EncodeToString(b))
+			}
+			if err = os.WriteFile(filepath.Join(dir, name), b, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a := Adapter{Config: config.Config{DBPath: filepath.Join(t.TempDir(), "archive.db")}, FixtureDir: dir, IncludePrivate: true}
+		r, err := a.SyncFiles(context.Background())
+		if corrupt {
+			if err == nil || r.Invalid != 1 {
+				t.Fatalf("corrupt image accepted: %+v %v", r, err)
+			}
+		} else if err != nil || r.State != "complete" || r.Captured != 4 {
+			t.Fatalf("null private scope failed: %+v %v", r, err)
+		}
 	}
 }

@@ -47,9 +47,6 @@ func TestMetadataCommandMatchesManifest(t *testing.T) {
 }
 
 func TestShippedCrawlbarManifestMatchesCommand(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("contrib/crawlbar/meetcrawl.json ships Linux XDG ~/ defaults")
-	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("GOTELEMETRY", "off")
@@ -67,6 +64,18 @@ func TestShippedCrawlbarManifestMatchesCommand(t *testing.T) {
 		t.Fatalf("read shipped manifest: %v", err)
 	}
 	out := runMetadataApp(t)
+	if runtime.GOOS != "linux" {
+		var generated control.Manifest
+		if err := json.Unmarshal(out, &generated); err != nil {
+			t.Fatal(err)
+		}
+		generated.Paths.DefaultConfig = "~/.config/meetcrawl/config.toml"
+		generated.Paths.DefaultDatabase = "~/.local/share/meetcrawl/meetcrawl.db"
+		out, err = json.Marshal(generated)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	if !jsonEqual(shipped, out) {
 		t.Fatalf("shipped manifest differs from meetcrawl metadata --json\nshipped:\n%s\ncommand:\n%s", shipped, out)
 	}

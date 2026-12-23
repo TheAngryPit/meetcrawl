@@ -30,6 +30,10 @@ The folder list is a scope filter. Ingest still requires a Gemini title match an
 
 Under `[gmeet]`, `oauth_client_path` and `token_path` point at the desktop OAuth client JSON and the token store. The defaults are `~/.config/gmeetcrawl/oauth-client.json` and `~/.config/gmeetcrawl/token.json`, on Linux and on macOS. Put the client file at `oauth_client_path`, or let `meetcrawl auth --client <path>` copy it there. Run **`meetcrawl auth`** (optional `--client <path>`, `--manual`). Scopes stay read-only: `drive.readonly` and `calendar.events.readonly`.
 
+MeetCrawl checks the OS keychain first. If a failed write leaves a readable login there, `meetcrawl auth` stops before writing a fallback file. If the keychain is unavailable, the configured token file can still be used.
+
+If the keychain later becomes readable and the token file also exists, MeetCrawl stops instead of guessing which account to use. It also stops if it cannot check the file path. Check the configured paths and permissions, restore keychain write access and run `meetcrawl auth` with the intended account. A successful keychain login removes the fallback file. Do not share either token.
+
 At **`meetcrawl index`**, Calendar uses each path from `[gmeet]` unless `[calendar]` overrides it. Older configs can contain a second copy of both paths under `[calendar]`. Remove those two entries if you want Calendar to follow changes to `[gmeet]`.
 
 Calendar can use a login held only in the OS keychain. If no login exists, indexing continues with the source's own event hints. A Calendar error prints a warning and leaves the rest of the index build running.

@@ -34,6 +34,11 @@ func (s TokenStore) Load() (*oauth2.Token, error) {
 	if s.KeyringEnabled {
 		raw, err := s.keyring().Get(keyringService, keyringAccount)
 		if err == nil && strings.TrimSpace(raw) != "" {
+			if strings.TrimSpace(s.FilePath) != "" {
+				if _, err := os.Lstat(s.FilePath); !errors.Is(err, os.ErrNotExist) {
+					return nil, errors.New("cannot rule out a second Google login in the token file. Check the token path and run meetcrawl auth again with a writable keychain")
+				}
+			}
 			var tok oauth2.Token
 			if err := json.Unmarshal([]byte(raw), &tok); err != nil {
 				return nil, fmt.Errorf("parse keychain token: %w", err)
@@ -82,6 +87,9 @@ func (s TokenStore) Save(tok *oauth2.Token) (string, error) {
 				return "", err
 			}
 			return "keychain", nil
+		}
+		if old, err := s.keyring().Get(keyringService, keyringAccount); err == nil && strings.TrimSpace(old) != "" {
+			return "", errors.New("cannot save Google login while a keychain token remains. Restore keychain write access and run meetcrawl auth again")
 		}
 	}
 	if strings.TrimSpace(s.FilePath) == "" {

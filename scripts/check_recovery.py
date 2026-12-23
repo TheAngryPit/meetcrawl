@@ -196,7 +196,7 @@ def check_all_sources(root):
         local = row["local"]
         assert local["records"] == {"openwhispr": 1, "gmeet": 2, "export-file": 4}.get(name, 1)
         assert local["records"] == local["last_sync"]["captured"]
-        skipped = int(name == "otter")
+        skipped = int(name in ("otter", "openclaw"))
         assert local["last_sync"]["listed"] == local["records"] + skipped
         assert local["last_sync"]["no_transcript"] == skipped
         assert row["index"]["matched"] == local["artifacts"] and not row["index"]["stale"]
@@ -229,7 +229,7 @@ def check_all_sources(root):
         content = (target / entry["file"]).read_bytes()
         if name == "openclaw":
             files = json.loads(content)["files"]
-            assert {k: base64.b64decode(v) for k, v in files.items()} == {p.name: p.read_bytes() for p in imports[name].rglob("*") if p.is_file()}
+            assert {k: base64.b64decode(v) for k, v in files.items()} == {p.name: p.read_bytes() for p in imports[name].rglob("session/*") if p.is_file()}
         elif name == "foresight":
             assert content == (imports[name] / "meeting_notes.md").read_bytes()
         else:

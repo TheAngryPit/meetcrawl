@@ -153,3 +153,28 @@ func TestOpenClawSummaryWithEmptyTranscript(t *testing.T) {
 		t.Fatal("accepted session without visible text")
 	}
 }
+
+func TestOpenClawCountsSilentSessions(t *testing.T) {
+	dir, session, _ := openClawFixture(t)
+	silent := filepath.Join(filepath.Dir(session), "silent")
+	if err := os.Mkdir(silent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(silent, "metadata.json"), []byte(`{"sessionId":"silent","startedAt":"2026-01-02T03:04:05Z","source":{"providerId":"google-meet"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(silent, "transcript.jsonl"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := Adapter{Provider: "openclaw", SourceDir: dir, DBPath: filepath.Join(t.TempDir(), "archive.db"), CrawlerVersion: "test"}
+	out, err := a.Sync(t.Context())
+	if err != nil || out.Capture == nil || out.Capture.Listed != 2 || out.Capture.Captured != 1 || out.Capture.NoTranscript != 1 {
+		t.Fatalf("capture %v, error %v", out.Capture, err)
+	}
+	if err := os.Rename(session, filepath.Join(t.TempDir(), "removed")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Sync(t.Context()); err == nil {
+		t.Fatal("accepted a silent-only export")
+	}
+}

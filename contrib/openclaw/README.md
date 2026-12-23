@@ -13,3 +13,5 @@ MeetCrawl. MeetCrawl never invokes that command. OpenClaw may leave an older
 `summary.json` on disk when it reports that the stored JSON is unreadable. A
 pre-existing export does not prove that the current OpenClaw archive was exported
 completely. Review any OpenClaw warnings before importing.
+
+Sessions with an empty transcript and no summary count as skipped. An import needs at least one readable session.

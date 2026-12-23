@@ -18,4 +18,8 @@ def meeting_exports(root):
         "sessionId": "synthetic", "startedAt": "2026-01-02T03:04:05Z",
         "title": "Synthetic", "source": {"providerId": "google-meet"}}))
     (session / "transcript.jsonl").write_text('{"text":"Openclawsynthetic"}\n')
+    silent = session.parent / "silent"
+    silent.mkdir()
+    (silent / "metadata.json").write_text((session / "metadata.json").read_text().replace('"synthetic"', '"silent"'))
+    (silent / "transcript.jsonl").write_bytes(b"")
     return folders

@@ -159,7 +159,7 @@ func readOpenClawSession(root *os.Root, dir, date string) (record, error) {
 			lines = append(lines, text)
 		}
 	}
-	if len(lines) == 0 {
+	if len(lines) == 0 && files["summary.md"] != nil {
 		return out, errors.New("openclaw session has no readable text")
 	}
 	bundle, err := json.Marshal(struct {

@@ -17,7 +17,7 @@ class Transport:
                 "next_cursor": "next" if cursor is None else None}
 
     def fetch(self, *, note_id):
-        return {"id": note_id, "title": "Synthetic", "summary_status": "ready",
+        return {"id": note_id, "response": {"original": note_id}, "title": "Synthetic", "summary_status": "ready",
                 "summary": "Synthetic notes", "transcript_status": "unavailable",
                 "transcript": None, "extra": {"synthetic": True}}
 
@@ -29,6 +29,27 @@ class ExportTest(unittest.TestCase):
         self.assertEqual([x["id"] for x in result["notes"]], ["synthetic-1", "synthetic-2"])
         self.assertEqual(result["notes"][0]["source"]["extra"], {"synthetic": True})
 
+    def test_requires_response(self):
+        class Bad(Transport):
+            def fetch(self, *, note_id):
+                result = super().fetch(note_id=note_id)
+                del result["response"]
+                return result
+        with self.assertRaises(ValueError):
+            export.collect(Bad())
+
+    def test_date_window_reaches_every_page(self):
+        ranges = []
+        class Window(Transport):
+            def find_all(self, *, cursor, **bounds):
+                ranges.append(bounds)
+                return super().find_all(cursor=cursor)
+        window = dict(start_time="2026-01-01T00:00:00Z", end_time="2026-02-01T00:00:00Z")
+        export.collect(Window(), **window)
+        self.assertEqual(ranges, [window, window])
+        with self.assertRaises(ValueError):
+            export.collect(Window(), start_time=window["start_time"])
+
     def test_repeated_cursor_rejected(self):
         class Bad(Transport):
             def find_all(self, *, cursor):
@@ -39,7 +60,7 @@ class ExportTest(unittest.TestCase):
     def test_inaccessible_does_not_use_stale_text(self):
         class Bad(Transport):
             def fetch(self, *, note_id):
-                return {"id": note_id, "summary_status": "unavailable", "summary": "stale",
+                return {"id": note_id, "response": {"original": note_id}, "summary_status": "unavailable", "summary": "stale",
                         "transcript_status": "unavailable", "transcript": None}
         with self.assertRaises(ValueError):
             export.collect(Bad())
@@ -61,7 +82,7 @@ class ExportTest(unittest.TestCase):
 def find_all(*, cursor):
     return {"notes": [{"id": "synthetic"}], "next_cursor": None}
 def fetch(*, note_id):
-    return {"id": note_id, "title": "Synthetic", "summary_status": "ready",
+    return {"id": note_id, "response": {"original": note_id}, "title": "Synthetic", "summary_status": "ready",
             "summary": "Synthetic note", "transcript_status": "unavailable", "transcript": None}
 ''')
             output = path / "chatgpt-meetings.json"

@@ -2,6 +2,7 @@
 """Collect a complete Meetings export using a connector-enabled transport."""
 
 import argparse
+from datetime import datetime
 import importlib.util
 import json
 import os
@@ -13,7 +14,13 @@ MAX_BYTES = 32 << 20
 MAX_PAGES = 10000
 
 
-def collect(transport):
+def collect(transport, start_time=None, end_time=None):
+    window = {}
+    if start_time is not None or end_time is not None:
+        start, end = [datetime.fromisoformat(x.replace("Z", "+00:00")) for x in (start_time or "", end_time or "")]
+        if not start.tzinfo or not end.tzinfo or start >= end:
+            raise ValueError("invalid meeting time range")
+        window = dict(start_time=start_time, end_time=end_time)
     notes = []
     ids = set()
     cursors = set()
@@ -21,7 +28,7 @@ def collect(transport):
     while True:
         if len(cursors) >= MAX_PAGES:
             raise ValueError("pagination limit exceeded")
-        page = transport.find_all(cursor=cursor)
+        page = transport.find_all(cursor=cursor, **window)
         if not isinstance(page, dict) or not isinstance(page.get("notes"), list) or "next_cursor" not in page:
             raise ValueError("unsupported list response")
         next_cursor = page["next_cursor"]
@@ -37,6 +44,8 @@ def collect(transport):
             detail = transport.fetch(note_id=note_id)
             if not isinstance(detail, dict) or detail.get("id") != note_id:
                 raise ValueError("missing or mismatched note")
+            if not isinstance(detail.get("response"), dict) or not detail["response"]:
+                raise ValueError("missing original connector response")
             note = {"id": note_id, "title": detail.get("title", ""), "source": detail}
             if not isinstance(note["title"], str):
                 raise ValueError("invalid note title")
@@ -54,13 +63,15 @@ def collect(transport):
             break
         cursors.add(next_cursor)
         cursor = next_cursor
-    return {"format": FORMAT, "complete": True, "notes": notes}
+    return {**window, "format": FORMAT, "complete": True, "notes": notes}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--transport", required=True, help="Python connector transport module")
     parser.add_argument("--out", required=True, type=Path, help="new chatgpt-meetings.json file")
+    parser.add_argument("--start-time", help="ISO-8601 lower bound with timezone")
+    parser.add_argument("--end-time", help="ISO-8601 upper bound with timezone")
     args = parser.parse_args()
     if args.out.name != "chatgpt-meetings.json":
         parser.error("--out must name chatgpt-meetings.json")
@@ -69,9 +80,9 @@ def main():
         parser.error("cannot load transport")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    payload = json.dumps(collect(module), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    payload = json.dumps(collect(module, args.start_time, args.end_time), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(payload) > MAX_BYTES:
-        raise ValueError("export exceeds importer limit")
+        sys.exit("Export exceeds 32 MiB. Use smaller --start-time and --end-time windows.")
     fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:

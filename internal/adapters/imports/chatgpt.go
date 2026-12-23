@@ -45,6 +45,10 @@ func readChatGPT(ctx context.Context, root *os.Root) ([]record, error) {
 		if json.Unmarshal(raw, &note) != nil || strings.TrimSpace(note.ID) == "" || seen[note.ID] || json.Unmarshal(note.Source, &original) != nil || original == nil || !validChatGPTContent(note.SummaryStatus, note.Summary) || !validChatGPTContent(note.TranscriptStatus, note.Transcript) {
 			return nil, errors.New("chatgpt meetings: invalid or duplicate note")
 		}
+		var response map[string]json.RawMessage
+		if json.Unmarshal(original["response"], &response) != nil || len(response) == 0 {
+			return nil, errors.New("chatgpt meetings: missing connector response")
+		}
 		var sourceID string
 		if json.Unmarshal(original["id"], &sourceID) != nil || sourceID != note.ID {
 			return nil, errors.New("chatgpt meetings: mismatched source note")

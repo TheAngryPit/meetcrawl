@@ -1,4 +1,3 @@
-"""Generate synthetic export folders shared by recovery and scheduler checks."""
 import json
 
 
@@ -7,9 +6,11 @@ def meeting_exports(root):
     for folder in folders.values():
         folder.mkdir()
     (folders["foresight"] / "meeting_notes.md").write_bytes(b"# Foresightsynthetic\r\nNotes.\r\n")
+    (folders["foresight"] / "attachments").mkdir()
+    (folders["foresight"] / "metadata.json").write_text("{}")
     note = {"id": "note-synthetic", "summary": "Chatgptsynthetic", "summary_status": "ready",
             "transcript": None, "transcript_status": "unavailable"}
-    payload = {"format": "meetcrawl.chatgpt-meetings.v1", "complete": True, "notes": [dict(note, source=note)]}
+    payload = {"format": "meetcrawl.chatgpt-meetings.v1", "complete": True, "notes": [dict(note, source=dict(note, response=note))]}
     (folders["chatgpt-meetings"] / "chatgpt-meetings.json").write_text(json.dumps(payload))
     session = folders["openclaw"] / "2026-01-02" / "session"
     session.mkdir(parents=True)

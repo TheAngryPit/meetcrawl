@@ -9,7 +9,7 @@ import (
 )
 
 func TestChatGPTExport(t *testing.T) {
-	valid := `{"format":"meetcrawl.chatgpt-meetings.v1","complete":true,"notes":[{"id":"synthetic-1","title":"Synthetic","summary":"Synthetic notes","summary_status":"ready","transcript":"Synthetic transcript","transcript_status":"ready","source":{"id":"synthetic-1","extra":"retained"}},{"id":"synthetic-2","title":"Unavailable","summary":null,"summary_status":"unavailable","transcript":null,"transcript_status":"unavailable","source":{"id":"synthetic-2"}}]}`
+	valid := `{"format":"meetcrawl.chatgpt-meetings.v1","complete":true,"notes":[{"id":"synthetic-1","title":"Synthetic","summary":"Synthetic notes","summary_status":"ready","transcript":"Synthetic transcript","transcript_status":"ready","source":{"id":"synthetic-1","extra":"retained","response":{"test":true}}},{"id":"synthetic-2","title":"Unavailable","summary":null,"summary_status":"unavailable","transcript":null,"transcript_status":"unavailable","source":{"id":"synthetic-2","response":{"test":true}}}]}`
 	tests := []struct {
 		name, body string
 		ok         bool
@@ -18,7 +18,8 @@ func TestChatGPTExport(t *testing.T) {
 		{"partial", strings.Replace(valid, `"complete":true`, `"complete":false`, 1), false},
 		{"missing notes", `{"format":"meetcrawl.chatgpt-meetings.v1","complete":true}`, false},
 		{"stale summary", strings.Replace(valid, `"summary_status":"ready"`, `"summary_status":"unavailable"`, 1), false},
-		{"missing source", strings.Replace(valid, `"source":{"id":"synthetic-1","extra":"retained"}`, `"source":null`, 1), false},
+		{"missing response", strings.Replace(valid, `"response":{"test":true}`, `"response":{}`, 1), false},
+		{"missing source", strings.Replace(valid, `"source":{"id":"synthetic-1","extra":"retained","response":{"test":true}}`, `"source":null`, 1), false},
 		{"duplicate", strings.Replace(valid, `"id":"synthetic-2"`, `"id":"synthetic-1"`, 1), false},
 	}
 	for _, tt := range tests {

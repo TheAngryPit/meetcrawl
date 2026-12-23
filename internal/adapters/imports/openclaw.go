@@ -18,7 +18,6 @@ import (
 
 var openClawDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
-// readOpenClaw reads previously materialized exports without invoking OpenClaw.
 func readOpenClaw(ctx context.Context, root *os.Root) ([]record, error) {
 	dates, err := openClawDirectory(root, ".")
 	if err != nil {

@@ -133,10 +133,10 @@ func readForesight(ctx context.Context, root *os.Root) ([]record, error) {
 			return nil, err
 		}
 		name := entry.Name()
-		if name == ".DS_Store" {
+		if entry.IsDir() || !strings.EqualFold(filepath.Ext(name), ".md") {
 			continue
 		}
-		if !utf8.ValidString(name) || !strings.EqualFold(filepath.Ext(name), ".md") {
+		if !utf8.ValidString(name) {
 			return nil, errFile
 		}
 		data, err := readFile(root, name)

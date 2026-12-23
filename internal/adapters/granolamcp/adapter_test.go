@@ -94,12 +94,25 @@ func TestCommittedWarningsPreserveCountsAndRemainSanitized(t *testing.T) {
 		if err := persist([]reader.Meeting{{ID: "mcp:one", Summary: "synthetic"}, {ID: "mcp:empty"}}); err != nil {
 			return err
 		}
-		return errors.Join(reader.ErrCleanup, reader.ErrUnlisted, errors.New("synthetic secret"))
+		return &reader.Warnings{Cleanup: true, Unlisted: true}
 	}}
 	out, err := a.Sync(t.Context())
 	if err != nil || out.Code != source.OutcomeOK || out.Capture.Captured != 1 || out.Capture.Empty != 1 ||
 		!strings.Contains(out.Detail, reader.ErrCleanup.Error()) || !strings.Contains(out.Detail, reader.ErrUnlisted.Error()) ||
 		!strings.Contains(out.Detail, "1") || strings.Contains(out.Detail, "synthetic secret") {
+		t.Fatalf("outcome %#v error %v", out, err)
+	}
+}
+
+func TestWarningsJoinedWithFailureDoNotBecomeSuccess(t *testing.T) {
+	a := Adapter{DBPath: filepath.Join(t.TempDir(), "archive.db"), run: func(_ context.Context, persist func([]reader.Meeting) error) error {
+		if err := persist([]reader.Meeting{{ID: "mcp:one", Summary: "synthetic"}}); err != nil {
+			return err
+		}
+		return errors.Join(&reader.Warnings{Cleanup: true}, errors.New("synthetic secret"))
+	}}
+	out, err := a.Sync(t.Context())
+	if err == nil || out.Code != source.OutcomeFailed || strings.Contains(out.Detail, "synthetic secret") {
 		t.Fatalf("outcome %#v error %v", out, err)
 	}
 }

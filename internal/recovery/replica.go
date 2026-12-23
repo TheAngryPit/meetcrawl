@@ -164,11 +164,23 @@ func replicateSnapshot(ctx context.Context, repo, destination, key, name string)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	stage, err := os.MkdirTemp(destination, ".pending-replica-")
+	stage := filepath.Join(destination, ".pending-replica-"+name)
+	if err := os.Mkdir(stage, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	info, err := os.Lstat(stage)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return errors.New("invalid replica staging directory")
+	}
+	pending, err := os.ReadDir(stage)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	for _, e := range pending {
+		if !allowed[e.Name()] || !e.Type().IsRegular() {
+			return errors.New("unexpected entry in replica staging directory")
+		}
+	}
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -177,7 +189,7 @@ func replicateSnapshot(ctx context.Context, repo, destination, key, name string)
 			return err
 		}
 	}
-	if err := unpack(ctx, stage, name, key, "", false); err != nil {
+	if err := verifyReplica(ctx, source, stage, key, name, entries); err != nil {
 		return fmt.Errorf("verify staged replica: %w", err)
 	}
 	if err := syncDirectory(stage); err != nil {
@@ -310,6 +322,31 @@ func copyEncrypted(src, dst string) error {
 		return err
 	}
 	defer in.Close()
+	// Only resume a private staging file whose bytes match the source prefix.
+	if info, err := os.Lstat(dst); err == nil {
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+			return errors.New("invalid staged file")
+		}
+		if err := compareEncrypted(io.LimitReader(in, info.Size()), dst); err != nil {
+			return err
+		}
+		if srcInfo, err := in.Stat(); err == nil && srcInfo.Size() == info.Size() {
+			staged, err := regularFile(dst)
+			if err != nil {
+				return err
+			}
+			defer staged.Close()
+			return staged.Sync()
+		}
+		if err := os.Remove(dst); err != nil {
+			return err
+		}
+		if _, err := in.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
@@ -324,7 +361,7 @@ func copyEncrypted(src, dst string) error {
 	return out.Close()
 }
 
-func compareEncrypted(in *os.File, dst string) error {
+func compareEncrypted(in io.Reader, dst string) error {
 	existing, err := regularFile(dst)
 	if err != nil {
 		return err

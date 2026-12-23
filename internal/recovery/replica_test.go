@@ -37,11 +37,15 @@ func TestReplicateResumesAndProtectsSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	partial := filepath.Join(dest, ".pending-replica-interrupted")
+	partial := filepath.Join(dest, ".pending-replica-"+first)
 	if err := os.Mkdir(partial, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(partial, "inventory.age"), []byte("partial"), 0600); err != nil {
+	inventory, err := os.ReadFile(filepath.Join(repo, first, "inventory.age"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(partial, "inventory.age"), inventory[:12], 0600); err != nil {
 		t.Fatal(err)
 	}
 	if names, err := List(dest); err != nil || len(names) != 0 {
@@ -62,6 +66,9 @@ func TestReplicateResumesAndProtectsSnapshots(t *testing.T) {
 	}
 	if err := Replicate(t.Context(), repo, dest, key); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(partial); !os.IsNotExist(err) {
+		t.Fatal("interrupted stage was left behind")
 	}
 	for _, id := range []string{first, second} {
 		if _, err := Recover(t.Context(), dest, id, key, "", false); err != nil {

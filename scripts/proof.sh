@@ -512,7 +512,8 @@ main() {
   python3 -B scripts/check_note_exports.py "${BINDIR}/meetcrawl"
   python3 -B scripts/check_state_integrity.py "${BINDIR}/meetcrawl"
   python3 -B scripts/check_transcript_inventory.py "${BINDIR}/meetcrawl"
-  python3 scripts/check_recovery.py "${BINDIR}/meetcrawl"
+  python3 -B contrib/chatgpt-meetings/test_export.py
+  python3 -B scripts/check_recovery.py "${BINDIR}/meetcrawl"
   python3 scripts/check_drive_files.py "${BINDIR}/meetcrawl"
   python3 -B scripts/check_grain_files.py "${BINDIR}/meetcrawl"
   python3 -B scripts/check_fireflies_files.py "${BINDIR}/meetcrawl"

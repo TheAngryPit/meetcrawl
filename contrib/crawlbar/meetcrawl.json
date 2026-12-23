@@ -257,6 +257,9 @@
             "zoom SQLite archive",
             "teams SQLite archive",
             "otter SQLite archive",
+            "openclaw SQLite archive",
+            "foresight SQLite archive",
+            "chatgpt-meetings SQLite archive",
             "meetcrawl index SQLite archive"
         ]
     }

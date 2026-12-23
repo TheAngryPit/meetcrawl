@@ -1,4 +1,5 @@
 """Exercise the packaged CLI against synthetic sources and a fresh home."""
+from meeting_exports import meeting_exports
 import base64
 import hashlib
 import json
@@ -136,6 +137,22 @@ def check_all_sources(root):
                    "fathom", "krisp", "circleback", "tldv", "pocket", "zoom", "teams", "otter"):
         folder = "gdrive" if source == "gmeet" else source
         run(live, "sync", "--source", source, "--fixture", str(fixtures / folder / "supported"))
+    imports = meeting_exports(root)
+    for name, folder in imports.items():
+        cmd = ("sync", "--source", name)
+        run(live, *cmd, fail=True)
+        run(live, *cmd, "--files", "--source-dir", folder, fail=True)
+        run(live, *cmd, "--fixture", folder, fail=True)
+        originals = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+        for _ in range(2):
+            assert run(live, *cmd, "--source-dir", folder)["capture"]["captured"] == 1
+        assert {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()} == originals
+    bad = imports["foresight"] / "bad.md"
+    bad.write_bytes(b"\xff")
+    run(live, "sync", "--source", "foresight", "--source-dir", imports["foresight"], fail=True)
+    bad.unlink()
+    bad.symlink_to("meeting_notes.md")
+    run(live, "sync", "--source", "foresight", "--source-dir", imports["foresight"], fail=True)
     teams = json.loads((fixtures / "teams/supported/meetings.json").read_text())
     recordings = {
         "pocket": next((fixtures / "pocket/supported").glob("audio-*.mp3")).read_bytes(),
@@ -168,9 +185,9 @@ def check_all_sources(root):
     info = run(live, "backup")
     run(fresh, "restore", "--repo", info["repo"], "--key", info["key"])
     report = coverage(live)
-    assert len(report) == 14 and report == coverage(fresh)
-    assert sum(p["local"]["artifacts"] for p in report.values()) == 21
-    assert sum(p["local"]["originals"]["rows"] for p in report.values()) == 20
+    assert len(report) == 17 and report == coverage(fresh)
+    assert sum(p["local"]["artifacts"] for p in report.values()) == 24
+    assert sum(p["local"]["originals"]["rows"] for p in report.values()) == 23
     for name, row in report.items():
         state = "not_scanned" if name in media else "unsupported"
         if name in recordings:
@@ -179,13 +196,13 @@ def check_all_sources(root):
         local = row["local"]
         assert local["records"] == {"openwhispr": 1, "gmeet": 2, "export-file": 4}.get(name, 1)
         assert local["records"] == local["last_sync"]["captured"]
-        skipped = int(name == "otter")
+        skipped = int(name in ("otter", "openclaw"))
         assert local["last_sync"]["listed"] == local["records"] + skipped
         assert local["last_sync"]["no_transcript"] == skipped
         assert row["index"]["matched"] == local["artifacts"] and not row["index"]["stale"]
         assert not local["originals"]["invalid"] and not local["originals"]["missing"]
     databases = list(live.rglob("*.db"))
-    assert len(databases) == 16
+    assert len(databases) == 19
     for db in databases:
         if db.name == "meetcrawl.db":
             continue
@@ -204,6 +221,19 @@ def check_all_sources(root):
         run(fresh, "backup", "export", "--source", name, "--out", str(target))
         entries = json.loads((target / "manifest.json").read_text())
         assert [(target / e["file"]).read_bytes() for e in entries].count(recordings[name]) == 1, name
+    for name in imports:
+        assert run(fresh, "search", name.split("-")[0] + "synthetic")["hits"]
+        target = root.resolve() / (name + "-export")
+        run(fresh, "backup", "export", "--source", name, "--out", target)
+        entry, = json.loads((target / "manifest.json").read_text())
+        content = (target / entry["file"]).read_bytes()
+        if name == "openclaw":
+            files = json.loads(content)["files"]
+            assert {k: base64.b64decode(v) for k, v in files.items()} == {p.name: p.read_bytes() for p in imports[name].rglob("session/*") if p.is_file()}
+        elif name == "foresight":
+            assert content == (imports[name] / "meeting_notes.md").read_bytes()
+        else:
+            assert json.loads(content) == json.loads((imports[name] / "chatgpt-meetings.json").read_text())["notes"][0]
     for name in ("zoom", "teams", "otter"):
         assert run(fresh, "search", name + "synthetic")["hits"]
         target = root.resolve() / (name + "-export")

@@ -812,3 +812,15 @@ func (c ConfigView) ZoomConfig() (string, string, string) {
 }
 func (c ConfigView) TeamsConfig() (string, []string) { return c.Teams.TokenRef, c.Teams.MeetingIDs }
 func (c ConfigView) OtterTokenRef() string           { return c.Otter.TokenRef }
+
+func (c ConfigView) OpenClawArchiveDB() string {
+	return filepath.Join(filepath.Dir(c.DBPath), "openclawcrawl.db")
+}
+
+func (c ConfigView) ForesightArchiveDB() string {
+	return filepath.Join(filepath.Dir(c.DBPath), "foresightcrawl.db")
+}
+
+func (c ConfigView) ChatGPTMeetingsArchiveDB() string {
+	return filepath.Join(filepath.Dir(c.DBPath), "chatgpt-meetingscrawl.db")
+}

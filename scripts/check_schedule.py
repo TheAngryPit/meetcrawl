@@ -1,3 +1,4 @@
+from meeting_exports import meeting_exports
 import os
 from pathlib import Path
 import plistlib
@@ -58,6 +59,9 @@ def check(root):
     assert next(restored.rglob("exportcrawl.db")).is_file()
     folders = {name: root / name for name in ("openwhispr", "krisp", "granola")}
     options = []
+    imports = meeting_exports(root)
+    for key, path in imports.items():
+        options.extend(["--" + key + "-dir", path])
     for name, folder in folders.items():
         options.extend(["--" + name + "-dir", folder])
         if name != "krisp":
@@ -86,6 +90,8 @@ def check(root):
     recovered.mkdir()
     run(recovered, "restore", "--repo", replica, "--key", first["key"])
     run(recovered, "backup", "export", "--source", "krisp", "--out", root / "krisp-export")
+    for name in imports:
+        assert next(recovered.rglob(name + "crawl.db")).is_file()
     chunk = next(replica.rglob("*.age"))
     chunk.write_bytes(b"synthetic corruption")
     tick(agent, fail=True)

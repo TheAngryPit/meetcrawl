@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,12 @@ elif tool == "granola.search_meetings":
             reply = dict(meetings=[dict(id=str(i)) for i in range(50,101)], completion_status="complete")
     elif mode == "changed":
         reply = dict(meetings=[dict(id="c")], completion_status="complete")
+    elif mode == "empty":
+        reply = dict(meetings=[], completion_status="complete")
+    elif mode == "move":
+        reply = dict(meetings=[dict(id="new")], completion_status="complete")
+    elif mode == "pending":
+        reply = dict(meetings=[dict(id=str(n)) for n in range(11)], completion_status="complete")
     elif mode == "partial":
         reply = dict(meetings=[], completion_status="incomplete")
     elif not args.get("cursor"):
@@ -45,6 +52,12 @@ elif tool == "granola.search_meetings":
         reply = dict(meetings=[dict(id="a", duplicate_recordings=dict(other_ids=["b"]))], completion_status="complete")
 elif tool == "granola.get_meetings":
     ids = args["meeting_ids"]
+    if mode == "move" or (mode == "pending" and len(ids) != 10):
+        print(json.dumps({"issue": {"statusCode": 429}}))
+        sys.exit(1)
+    if mode == "pending":
+        print(json.dumps(dict(meetings=[dict(id=i, title="Synthetic", summary="Onlycopyprobe") for i in ids])))
+        sys.exit(0)
     if mode == "large":
         assert 1 <= len(ids) <= 10
         with Path(__file__).with_name("calls").open("a") as log:
@@ -188,7 +201,65 @@ def check(root):
     assert result["capture"]["captured"] == 1 and "unlisted" in result["detail"]
     unlisted, = checkpoint.parent.glob("unlisted-*.json")
     assert "Granolasynth first" in unlisted.read_text()
+    recovery_checks(root, binary)
     print("Granola MCP retry, revisions, privacy, scheduled replica and offline restore passed")
+
+
+def recovery_checks(root, binary):
+    case = root / "recovery-case"
+    case.mkdir()
+    pilot = case / "home"
+    pilot.mkdir()
+    env = dict(HOME=str(pilot), **synthetic_client(case))
+    mode = case / "mode"
+
+    def run(*args, fail=False):
+        proc = subprocess.run([binary, "--json", *args], env=env, capture_output=True, timeout=40)
+        assert (proc.returncode != 0) == fail, (args, proc.stderr[:300])
+        return proc.stderr if fail else json.loads(proc.stdout)["result"]
+
+    run("init")
+    sync = ("sync", "--source", "granola-mcp")
+    mode.write_text("pending")
+    assert b"quota" in run(*sync, fail=True).lower()
+    checkpoint, = pilot.glob("**/granola-mcp-progress/*.json")
+    pending = checkpoint.read_bytes()
+    assert pending.count(b"Onlycopyprobe") == 10
+    mode.write_text("empty")
+    run(*sync, fail=True)
+    assert checkpoint.read_bytes() == pending
+    mode.write_text("move")
+    fd = os.open(checkpoint.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert b"lock" in run(*sync, fail=True).lower()
+        assert checkpoint.read_bytes() == pending
+    finally:
+        os.close(fd)
+    error = run(*sync, fail=True).lower()
+    assert b"quota" in error and b"unlisted" in error and b"outside backups" in error
+    assert not checkpoint.exists()
+    recovery, = checkpoint.parent.glob("unlisted-*.json")
+    assert recovery.read_bytes() == pending
+    assert recovery.stat().st_mode & 0o077 == 0
+    recovery.unlink()
+    run(*sync, fail=True)
+    assert not checkpoint.exists()
+    assert not list(checkpoint.parent.glob("unlisted-*.json"))
+    mode.write_text("pending")
+    assert b"quota" in run(*sync, fail=True).lower()
+    os.utime(checkpoint, (1, 1))
+    mode.write_text("changed")
+    assert "stale" in run(*sync)["detail"]
+    stale, = checkpoint.parent.glob("stale-*.json")
+    assert stale.read_bytes() == pending and stale.stat().st_mode & 0o077 == 0
+    os.utime(stale, (1, 1))
+    run(*sync)
+    assert stale.exists()
+    checkpoint.write_bytes(b"{")
+    checkpoint.chmod(0o600)
+    err = run(*sync, fail=True).lower()
+    assert b"checkpoint" in err and b"oauth" not in err
 
 
 if __name__ == "__main__":

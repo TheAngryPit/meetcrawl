@@ -10,9 +10,21 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/zalando/go-keyring"
 )
 
-func HTTPClient(context.Context, string, TokenStore) (*http.Client, error) {
+func HTTPClient(_ context.Context, _ string, store TokenStore) (*http.Client, error) {
+	if os.Getenv("MEDIA_SCENARIO") == "profile" {
+		keyring.MockInit()
+		if err := keyring.Set("gmeetcrawl", "oauth-token-alpha", `{"access_token":"synthetic-profile"}`); err != nil {
+			return nil, err
+		}
+		tok, err := store.Load()
+		if err != nil || tok.AccessToken != "synthetic-profile" {
+			return nil, fmt.Errorf("profile login unavailable")
+		}
+	}
 	return &http.Client{Transport: &driveTransport{scenario: os.Getenv("MEDIA_SCENARIO")}}, nil
 }
 

@@ -28,6 +28,18 @@ The folder list is a scope filter. Ingest still requires a Gemini title match an
 
 ## OAuth paths
 
+For separate Google logins on the same machine, set `MEETCRAWL_GOOGLE_PROFILE`
+to a distinct name for each account before running `auth`. Use the same name
+for every command in that account's session or scheduled job. Use a separate
+HOME for each archive and configure only that account's Drive folder IDs.
+The profile selects a login. It does not isolate database paths or check
+which account you choose in the browser.
+
+Names accept 1 to 48 lowercase ASCII letters, digits or hyphens. An explicitly
+empty name is invalid. Named profiles require the OS keychain and never read,
+write or remove the default token file. Unset the variable to use the original
+login described below.
+
 Under `[gmeet]`, `oauth_client_path` and `token_path` point at the desktop OAuth client JSON and the token store. The defaults are `~/.config/gmeetcrawl/oauth-client.json` and `~/.config/gmeetcrawl/token.json`, on Linux and on macOS. Put the client file at `oauth_client_path`, or let `meetcrawl auth --client <path>` copy it there. Run **`meetcrawl auth`** (optional `--client <path>`, `--manual`). Scopes stay read-only: `drive.readonly` and `calendar.events.readonly`.
 
 MeetCrawl checks the OS keychain first. If a failed write leaves a readable login there, `meetcrawl auth` stops before writing a fallback file. If the keychain is unavailable, the configured token file can still be used.

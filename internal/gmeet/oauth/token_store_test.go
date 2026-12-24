@@ -206,3 +206,81 @@ func TestTokenStoreRefusesAmbiguousLoginAfterKeychainRecovers(t *testing.T) {
 		t.Fatalf("Load() after reauthorization = %v, %v", tok, err)
 	}
 }
+
+func TestNamedGoogleProfilesAreIsolated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "token.json")
+	if err := os.WriteFile(path, []byte(`{"access_token":"synthetic-file"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kr := memKeyring{"gmeetcrawl/oauth-token": `{"access_token":"synthetic-default"}`}
+	t.Setenv("MEETCRAWL_GOOGLE_PROFILE", "alpha")
+	alpha := oauth.DefaultTokenStore(path)
+	alpha.Keyring = kr
+	if _, err := alpha.Load(); !errors.Is(err, oauth.ErrTokenNotFound) {
+		t.Fatalf("new profile Load() = %v, want token not found", err)
+	}
+	if storage, err := alpha.Save(&oauth2.Token{AccessToken: "synthetic-alpha"}); err != nil || storage != "keychain" {
+		t.Fatalf("alpha Save() = %q, %v", storage, err)
+	}
+	t.Setenv("MEETCRAWL_GOOGLE_PROFILE", "beta")
+	beta := oauth.DefaultTokenStore(path)
+	beta.Keyring = kr
+	if _, err := beta.Load(); !errors.Is(err, oauth.ErrTokenNotFound) {
+		t.Fatalf("other profile Load() = %v, want token not found", err)
+	}
+	if _, err := beta.Save(&oauth2.Token{AccessToken: "synthetic-beta"}); err != nil {
+		t.Fatal(err)
+	}
+	for store, want := range map[*oauth.TokenStore]string{&alpha: "synthetic-alpha", &beta: "synthetic-beta"} {
+		tok, err := store.Load()
+		if err != nil || tok.AccessToken != want {
+			t.Fatalf("Load() = %v, %v, want %s", tok, err, want)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != `{"access_token":"synthetic-file"}` || kr["gmeetcrawl/oauth-token"] != `{"access_token":"synthetic-default"}` {
+		t.Fatalf("default credentials changed: %v", err)
+	}
+}
+
+func TestNamedGoogleProfilesFailClosed(t *testing.T) {
+	for _, profile := range []string{"", "Beta", "a/b", "ümlaut", strings.Repeat("a", 49)} {
+		t.Setenv("MEETCRAWL_GOOGLE_PROFILE", profile)
+		path := filepath.Join(t.TempDir(), "token.json")
+		store := oauth.DefaultTokenStore(path)
+		store.Keyring = memKeyring{}
+		if _, err := store.Load(); err == nil || errors.Is(err, oauth.ErrTokenNotFound) {
+			t.Fatalf("profile %q Load() = %v, want invalid profile", profile, err)
+		}
+		if _, err := store.Save(&oauth2.Token{AccessToken: "synthetic"}); err == nil {
+			t.Fatalf("profile %q Save() succeeded", profile)
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("profile %q wrote a token file: %v", profile, err)
+		}
+	}
+	t.Setenv("MEETCRAWL_GOOGLE_PROFILE", "beta")
+	path := filepath.Join(t.TempDir(), "token.json")
+	store := oauth.DefaultTokenStore(path)
+	store.Keyring = failedWriteKeyring{getErr: keyring.ErrNotFound}
+	if _, err := store.Save(&oauth2.Token{AccessToken: "synthetic"}); err == nil || strings.Contains(err.Error(), "synthetic") {
+		t.Fatalf("unavailable keychain Save() = %v", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unavailable keychain wrote a token file: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(`{"access_token":"synthetic-file"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store.Keyring = deniedKeyring{}
+	if tok, err := store.Load(); tok != nil || err == nil || errors.Is(err, oauth.ErrTokenNotFound) {
+		t.Fatalf("denied keychain Load() = %v, %v, want keychain error", tok, err)
+	}
+	store.KeyringEnabled = false
+	if _, err := store.Load(); err == nil {
+		t.Fatal("disabled keychain Load() succeeded")
+	}
+	if _, err := store.Save(&oauth2.Token{AccessToken: "synthetic"}); err == nil {
+		t.Fatal("disabled keychain Save() succeeded")
+	}
+}

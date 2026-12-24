@@ -1,6 +1,7 @@
 package granolamcp
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,12 +11,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
 const maxProgressBytes = 64 << 20
 
-var errProgress = errors.New("invalid or inaccessible Granola MCP progress in the user cache")
+var ErrCheckpoint = errors.New("invalid or inaccessible Granola MCP checkpoint; check permissions or move the damaged checkpoint aside in granola-mcp-progress in your user cache before retrying")
+
+var errProgress = ErrCheckpoint
+
+var ErrCheckpointWrite = errors.New("cannot save Granola MCP checkpoint in granola-mcp-progress in your user cache; check permissions and disk space before retrying")
+
+var ErrBusy = errors.New("cannot lock Granola MCP progress; wait for any other sync to finish and retry")
 
 type savedProgress struct {
 	Scope  string
@@ -32,8 +40,19 @@ func validDigest(s string) bool {
 }
 
 func progressPath(scope string, create bool) (string, error) {
+	if !validDigest(scope) {
+		return "", errProgress
+	}
+	dir, err := progressDir(create)
+	if err != nil || dir == "" {
+		return "", err
+	}
+	return filepath.Join(dir, scope+".json"), nil
+}
+
+func progressDir(create bool) (string, error) {
 	cache, err := os.UserCacheDir()
-	if err != nil || !filepath.IsAbs(cache) || !validDigest(scope) {
+	if err != nil || !filepath.IsAbs(cache) {
 		return "", errProgress
 	}
 	dir := filepath.Join(cache, "granola-mcp-progress")
@@ -49,7 +68,23 @@ func progressPath(scope string, create bool) (string, error) {
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
 		return "", errProgress
 	}
-	return filepath.Join(dir, scope+".json"), nil
+	return dir, nil
+}
+
+func lockProgress() (*os.File, error) {
+	dir, err := progressDir(true)
+	if err != nil {
+		return nil, ErrCheckpointWrite
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, ErrCheckpointWrite
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, ErrBusy
+	}
+	return f, nil
 }
 
 func progressDigest(scope string, rows map[string]Meeting) (string, error) {
@@ -69,7 +104,7 @@ func progressDigest(scope string, rows map[string]Meeting) (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(append([]byte(scope), raw...))), nil
 }
 
-func loadProgress(scope string) (map[string]Meeting, error) {
+func loadWithRecovery(scope string, recovered func()) (map[string]Meeting, error) {
 	empty := make(map[string]Meeting)
 	path, err := progressPath(scope, false)
 	if err != nil || path == "" {
@@ -81,9 +116,6 @@ func loadProgress(scope string) (map[string]Meeting, error) {
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > maxProgressBytes {
 		return nil, errProgress
-	}
-	if time.Since(info.ModTime()) > 7*24*time.Hour {
-		return empty, nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -103,10 +135,43 @@ func loadProgress(scope string) (map[string]Meeting, error) {
 	if err != nil || digest != p.Digest {
 		return nil, errProgress
 	}
+	canonical, err := json.Marshal(p)
+	if err != nil || !bytes.Equal(raw, canonical) {
+		return nil, errProgress
+	}
+	if time.Since(info.ModTime()) > 7*24*time.Hour {
+		if err := preserveStale(path, opened); err != nil {
+			return nil, ErrCheckpointWrite
+		}
+		if recovered != nil {
+			recovered()
+		}
+		return empty, nil
+	}
 	return p.Rows, nil
 }
 
+func preserveStale(path string, opened os.FileInfo) error {
+	dst, err := os.CreateTemp(filepath.Dir(path), "stale-*.json")
+	if err != nil {
+		return err
+	}
+	if err := dst.Close(); err != nil {
+		os.Remove(dst.Name())
+		return err
+	}
+	current, err := os.Lstat(path)
+	if err != nil || !os.SameFile(opened, current) || os.Rename(path, dst.Name()) != nil {
+		os.Remove(dst.Name())
+		return errProgress
+	}
+	return nil
+}
+
 func saveProgress(scope string, rows map[string]Meeting) error {
+	if len(rows) == 0 {
+		return clearProgress(scope)
+	}
 	return writeProgress(scope, rows, false)
 }
 
@@ -141,6 +206,19 @@ func writeProgress(scope string, rows map[string]Meeting, unlisted bool) error {
 	}
 	if closeErr := f.Close(); err != nil || closeErr != nil {
 		return errProgress
+	}
+	if unlisted {
+		if err := os.Link(f.Name(), path); err != nil {
+			info, statErr := os.Lstat(path)
+			if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() != int64(len(raw)) {
+				return errProgress
+			}
+			existing, readErr := os.ReadFile(path)
+			if readErr != nil || !bytes.Equal(existing, raw) {
+				return errProgress
+			}
+		}
+		return nil
 	}
 	if os.Rename(f.Name(), path) != nil {
 		return errProgress

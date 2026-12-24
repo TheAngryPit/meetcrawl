@@ -8,9 +8,11 @@ import sys
 import tempfile
 
 
-def command(binary, home, *args, scenario="", fail=False):
+def command(binary, home, *args, scenario="", fail=False, profile=None):
     home.mkdir(exist_ok=True)
     env = {"HOME": str(home), "PATH": os.environ["PATH"], "MEDIA_SCENARIO": scenario}
+    if profile is not None:
+        env["MEETCRAWL_GOOGLE_PROFILE"] = profile
     result = subprocess.run([binary, "--json", *args], env=env, text=True,
                             capture_output=True, timeout=30)
     for marker in ("synthetic-circleback-marker", "synthetic-tldv-key", "private-clip", "private-attachment", "synthetic-grain-marker", "synthetic-fireflies-marker", "private-error-marker", "panic:"):
@@ -38,6 +40,10 @@ def check(root, production):
                            "testdata/fixtures/gdrive/http_client.go")
     home, fresh = root / "capture", root / "restored"
     sync = ("sync", "--source", "gmeet", "--files")
+    profile_home = root / "profile"
+    for profile in (None, "beta", ""):
+        command(binary, profile_home, *sync, scenario="profile", profile=profile, fail=True)
+    assert command(binary, profile_home, *sync, scenario="profile", profile="alpha")["captured"] == 1
     pdf_home = root / "pdf-home"
     command(binary, pdf_home, "init")
     disabled = command(binary, pdf_home, *sync, scenario="pdf-disabled", fail=True)

@@ -20,21 +20,46 @@ type TokenStore struct {
 	FilePath       string
 	KeyringEnabled bool
 	Keyring        KeyringBackend
+	profile        string
+	profileSet     bool
 }
 
 // ErrTokenNotFound means no token is stored, as opposed to one that cannot be read.
 var ErrTokenNotFound = errors.New("oauth token not found")
 
 func DefaultTokenStore(filePath string) TokenStore {
-	return TokenStore{FilePath: filePath, KeyringEnabled: true}
+	profile, set := os.LookupEnv("MEETCRAWL_GOOGLE_PROFILE")
+	return TokenStore{FilePath: filePath, KeyringEnabled: true, profile: profile, profileSet: set}
+}
+
+func (s TokenStore) profileAccount() (string, error) {
+	if !s.profileSet {
+		return keyringAccount, nil
+	}
+	if len(s.profile) < 1 || len(s.profile) > 48 {
+		return "", errors.New("invalid MEETCRAWL_GOOGLE_PROFILE: use 1 to 48 lowercase letters, digits or hyphens")
+	}
+	for _, c := range s.profile {
+		if !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' {
+			return "", errors.New("invalid MEETCRAWL_GOOGLE_PROFILE: use 1 to 48 lowercase letters, digits or hyphens")
+		}
+	}
+	if !s.KeyringEnabled {
+		return "", errors.New("named Google profiles require an available keychain")
+	}
+	return keyringAccount + "-" + s.profile, nil
 }
 
 func (s TokenStore) Load() (*oauth2.Token, error) {
+	account, err := s.profileAccount()
+	if err != nil {
+		return nil, err
+	}
 	var keychainErr error
 	if s.KeyringEnabled {
-		raw, err := s.keyring().Get(keyringService, keyringAccount)
+		raw, err := s.keyring().Get(keyringService, account)
 		if err == nil && strings.TrimSpace(raw) != "" {
-			if strings.TrimSpace(s.FilePath) != "" {
+			if !s.profileSet && strings.TrimSpace(s.FilePath) != "" {
 				if _, err := os.Lstat(s.FilePath); !errors.Is(err, os.ErrNotExist) {
 					return nil, errors.New("cannot rule out a second Google login in the token file. Check the token path and run meetcrawl auth again with a writable keychain")
 				}
@@ -48,6 +73,12 @@ func (s TokenStore) Load() (*oauth2.Token, error) {
 		if err != nil && !errors.Is(err, keyring.ErrNotFound) {
 			keychainErr = fmt.Errorf("read keychain token: %w", err)
 		}
+	}
+	if s.profileSet {
+		if keychainErr != nil {
+			return nil, keychainErr
+		}
+		return nil, ErrTokenNotFound
 	}
 	// An unreadable keychain is reported only when no token file can stand in for it.
 	notFound := func() error {
@@ -74,6 +105,10 @@ func (s TokenStore) Load() (*oauth2.Token, error) {
 }
 
 func (s TokenStore) Save(tok *oauth2.Token) (string, error) {
+	account, err := s.profileAccount()
+	if err != nil {
+		return "", err
+	}
 	if tok == nil {
 		return "", fmt.Errorf("token is nil")
 	}
@@ -82,13 +117,18 @@ func (s TokenStore) Save(tok *oauth2.Token) (string, error) {
 		return "", err
 	}
 	if s.KeyringEnabled {
-		if err := s.keyring().Set(keyringService, keyringAccount, string(payload)); err == nil {
-			if err := s.removeTokenFile(); err != nil {
-				return "", err
+		if err := s.keyring().Set(keyringService, account, string(payload)); err == nil {
+			if !s.profileSet {
+				if err := s.removeTokenFile(); err != nil {
+					return "", err
+				}
 			}
 			return "keychain", nil
 		}
-		if old, err := s.keyring().Get(keyringService, keyringAccount); err == nil && strings.TrimSpace(old) != "" {
+		if s.profileSet {
+			return "", errors.New("cannot save named Google login in keychain")
+		}
+		if old, err := s.keyring().Get(keyringService, account); err == nil && strings.TrimSpace(old) != "" {
 			return "", errors.New("cannot save Google login while a keychain token remains. Restore keychain write access and run meetcrawl auth again")
 		}
 	}

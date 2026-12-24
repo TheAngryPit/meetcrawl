@@ -106,3 +106,45 @@ func TestParseFailClosed(t *testing.T) {
 		t.Fatal("expected error for missing notes marker")
 	}
 }
+
+func TestParseGeminiSingleTab(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"plain headings", "jan. 3, 2026\n\n## Synthetic meeting\n\n### Resumo\nSynthetic summary.\n\n### Detalhes\nSynthetic notes.\n\n## Synthetic meeting – Transcrição\n\n### 00:00:00\nSpeaker Alpha: synthetic dialogue."},
+		{"bold headings", "3 de jan. de 2026\n\n## **Synthetic meeting**\n\n### **Resumo**\nSynthetic summary.\n\n### **Detalhes**\nSynthetic notes.\n\n## **Synthetic meeting - Transcrição**\n\n### **00:00:00**\nSpeaker Alpha: synthetic dialogue."},
+		{"escaped separator and timestamp text", "jan. 3, 2026\n\n## Synthetic meeting\n\n### Resumo\nSynthetic summary.\n\n### Detalhes\nSynthetic notes.\n\n## Synthetic meeting \\- Transcrição\n\n### 00:01:23 Speaker Alpha\nSpeaker Alpha: synthetic dialogue."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, format, err := split.ParseWithFormat(tc.body, "")
+			if err != nil {
+				t.Fatalf("ParseWithFormat() = %v", err)
+			}
+			if format != "markdown" || !strings.Contains(res.NotesText, "Synthetic summary.") || !strings.Contains(res.NotesText, "Synthetic notes.") || !strings.Contains(res.TranscriptText, "synthetic dialogue.") {
+				t.Fatalf("unexpected result: format=%q notes=%q transcript=%q", format, res.NotesText, res.TranscriptText)
+			}
+			if strings.Contains(res.NotesText, "synthetic dialogue.") || strings.Contains(res.TranscriptText, "Synthetic notes.") || len(res.Flags) != 0 {
+				t.Fatalf("sections overlap or have unexpected flags: %+v", res)
+			}
+		})
+	}
+}
+
+func TestParseGeminiSingleTabRejectsAmbiguousBodies(t *testing.T) {
+	t.Parallel()
+	valid := "jan. 3, 2026\n\n## Synthetic meeting\n\n### Resumo\nSummary.\n\n### Detalhes\nNotes.\n\n## Synthetic meeting – Transcrição\n\n### 00:00:00\nDialogue."
+	for _, body := range []string{
+		strings.Replace(valid, "jan. 3, 2026", "ordinary document", 1),
+		strings.Replace(valid, "### Resumo", "### Other", 1),
+		strings.Replace(valid, "### Detalhes", "### Other", 1),
+		strings.Replace(valid, "### 00:00:00", "### Other", 1),
+		strings.Replace(valid, "## Synthetic meeting – Transcrição", "## Another meeting – Transcrição", 1),
+		valid + "\n\n## Synthetic meeting – Transcrição\n\n### 00:01:00\nMore.",
+	} {
+		if _, err := split.ParseMarkdown(body); err == nil {
+			t.Fatalf("expected ambiguous body to fail: %q", body)
+		}
+	}
+}

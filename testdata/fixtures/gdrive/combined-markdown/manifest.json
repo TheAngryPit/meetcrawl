@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "drive_files": [{
+    "id": "synthetic-combined",
+    "name": "Synthetic – 2026/01/03 14:00 WET – Notas do Gemini",
+    "mimeType": "application/vnd.google-apps.document",
+    "modifiedTime": "2026-01-03T14:30:00Z",
+    "parentPath": "Google Meet",
+    "exportMarkdownPath": "combined.md"
+  }]
+}

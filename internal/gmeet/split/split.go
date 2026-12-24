@@ -21,6 +21,12 @@ var (
 	markdownTranscript   = regexp.MustCompile(`(?im)^#\s*\*{0,2}\s*` + tabEmoji + `(Transcrição|Transcript)\s*\*{0,2}\s*$`)
 	plainNotesLine       = regexp.MustCompile(`(?im)^\s*` + tabEmoji + `(Observações|Notes(?:\s+by\s+Gemini)?)\s*$`)
 	plainTranscriptLine  = regexp.MustCompile(`(?im)^\s*` + tabEmoji + `(Transcrição|Transcript)\s*$`)
+	singleTabDate        = regexp.MustCompile(`(?i)^(?:[\p{L}]+\.? [0-9]{1,2}, [0-9]{4}|[0-9]{1,2} de [\p{L}]+\.? de [0-9]{4})$`)
+	singleTabHeading     = regexp.MustCompile(`(?m)^##[ \t]+([^\r\n]+)[ \t]*\r?$`)
+	singleTabTranscript  = regexp.MustCompile(`(?i)^(.*?)[ \t]+(?:\\?-|–)[ \t]+Transcrição$`)
+	singleTabSummary     = regexp.MustCompile(`(?im)^###[ \t]+(?:\*\*)?Resumo(?:\*\*)?[ \t]*\r?$`)
+	singleTabDetails     = regexp.MustCompile(`(?im)^###[ \t]+(?:\*\*)?Detalhes(?:\*\*)?[ \t]*\r?$`)
+	singleTabTimestamp   = regexp.MustCompile(`(?m)^###[ \t]+(?:\*\*)?[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\*\*)?(?:[ \t]+[^\r\n]+)?[ \t]*\r?$`)
 )
 
 // Parse prefers markdown export text and falls back to text/plain.
@@ -60,7 +66,55 @@ func parseMarkdown(body string) (Result, error) {
 	body = strings.TrimPrefix(body, "\ufeff")
 	notesIdx := findIndex(markdownNotesHeading, body)
 	transIdx := findIndex(markdownTranscript, body)
+	if notesIdx < 0 && transIdx < 0 {
+		if res, ok := parseSingleTab(body); ok {
+			return res, nil
+		}
+	}
 	return finalizeSplit(body, notesIdx, transIdx, markdownNotesHeading, markdownTranscript)
+}
+
+// Some Google Docs exports omit tab headings and concatenate both sections.
+// Require the date, matching meeting titles and section markers before splitting.
+func parseSingleTab(body string) (Result, bool) {
+	firstLine, _, _ := strings.Cut(body, "\n")
+	if !singleTabDate.MatchString(strings.TrimSpace(firstLine)) {
+		return Result{}, false
+	}
+	headings := singleTabHeading.FindAllStringSubmatchIndex(body, -1)
+	if len(headings) < 2 {
+		return Result{}, false
+	}
+	title := strings.TrimSpace(strings.Trim(strings.TrimSpace(body[headings[0][2]:headings[0][3]]), "*"))
+	if title == "" {
+		return Result{}, false
+	}
+	boundary := -1
+	for _, h := range headings[1:] {
+		text := strings.TrimSpace(strings.Trim(strings.TrimSpace(body[h[2]:h[3]]), "*"))
+		match := singleTabTranscript.FindStringSubmatch(text)
+		if match == nil {
+			continue
+		}
+		if boundary >= 0 || strings.TrimSpace(strings.Trim(match[1], "*")) != title {
+			return Result{}, false
+		}
+		boundary = h[0]
+	}
+	if boundary < 0 {
+		return Result{}, false
+	}
+	notes := strings.TrimSpace(body[:boundary])
+	transcript := strings.TrimSpace(body[boundary:])
+	summary := singleTabSummary.FindStringIndex(notes)
+	details := singleTabDetails.FindStringIndex(notes)
+	timestamp := singleTabTimestamp.FindStringIndex(transcript)
+	if summary == nil || details == nil || timestamp == nil || summary[0] >= details[0] ||
+		strings.TrimSpace(notes[summary[1]:details[0]]) == "" ||
+		strings.TrimSpace(notes[details[1]:]) == "" || strings.TrimSpace(transcript[timestamp[1]:]) == "" {
+		return Result{}, false
+	}
+	return Result{NotesText: notes, TranscriptText: transcript}, true
 }
 
 func parsePlain(body string) (Result, error) {

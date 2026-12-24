@@ -388,6 +388,13 @@ run_unsupported_schema() {
   printf '%s' "${gmeet_out}" | grep -q unsupported_schema || fail "gmeet missing unsupported_schema"
   [[ ! -f "${gmeet_db}" ]] || fail "gmeet wrote archive on unsupported schema"
 
+  HOME="${iso_home}" "${BINDIR}/meetcrawl" sync --source gmeet \
+    --fixture "${REPO_ROOT}/testdata/fixtures/gdrive/combined-markdown" >>"${PROOF_DIR}/gmeet-combined.log" 2>&1
+  [[ "$(sqlite3 "${gmeet_db}" "select count(distinct fidelity) from artifacts where
+    (fidelity='notes' and normalized_text like '%Synthetic summary%' and normalized_text not like '%Synthetic dialogue%')
+    or (fidelity='transcript' and normalized_text like '%Synthetic dialogue%' and normalized_text not like '%Synthetic summary%');")" == 2 ]] \
+    || fail "combined Gemini Markdown did not separate notes and transcript"
+
   iso_home="$(mktemp -d "${PROOF_HOME}/export.XXXXXX")"
   HOME="${iso_home}" "${BINDIR}/meetcrawl" init >>"${PROOF_DIR}/export-unsupported-init.log" 2>&1
   export_db="$(data_root "${iso_home}")/exportcrawl/exportcrawl.db"

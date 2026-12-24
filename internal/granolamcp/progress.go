@@ -17,7 +17,7 @@ import (
 
 const maxProgressBytes = 64 << 20
 
-var ErrCheckpoint = errors.New("Granola MCP checkpoint invalid or inaccessible; check permissions or move the damaged checkpoint aside in granola-mcp-progress in your user cache before retrying")
+var ErrCheckpoint = errors.New("invalid or inaccessible Granola MCP checkpoint; check permissions or move the damaged checkpoint aside in granola-mcp-progress in your user cache before retrying")
 
 var errProgress = ErrCheckpoint
 

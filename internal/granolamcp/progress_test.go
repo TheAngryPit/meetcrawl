@@ -6,6 +6,10 @@ import (
 	"testing"
 )
 
+func loadProgress(scope string) (map[string]Meeting, error) {
+	return loadWithRecovery(scope, nil)
+}
+
 func TestResumeCacheIsPrivateAccountScopedAndChecked(t *testing.T) {
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {

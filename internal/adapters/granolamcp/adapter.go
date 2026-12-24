@@ -24,9 +24,6 @@ type Adapter struct {
 func (Adapter) Kind() source.Kind { return source.KindGranolaMCP }
 
 func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
-	fail := func(err error) (source.SyncOutcome, error) {
-		return source.SyncOutcome{Code: source.OutcomeFailed, Detail: err.Error()}, err
-	}
 	var out source.SyncOutcome
 	var writeErr error
 	persist := func(rows []reader.Meeting) error {
@@ -38,6 +35,12 @@ func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
 		err = a.run(ctx, persist)
 	} else {
 		err = reader.Read(ctx, persist)
+	}
+	fail := func(reason error) (source.SyncOutcome, error) {
+		if errors.Is(err, reader.ErrUnlisted) {
+			reason = errors.Join(reason, reader.ErrUnlisted)
+		}
+		return source.SyncOutcome{Code: source.OutcomeFailed, Detail: reason.Error()}, reason
 	}
 	if writeErr != nil {
 		return out, writeErr
@@ -63,7 +66,7 @@ func (a Adapter) Sync(ctx context.Context) (source.SyncOutcome, error) {
 		if errors.Is(err, reader.ErrUnavailable) {
 			return fail(reader.ErrUnavailable)
 		}
-		for _, safe := range []error{reader.ErrConfigPath, reader.ErrConfigInvalid, reader.ErrMissingClient} {
+		for _, safe := range []error{reader.ErrConfigPath, reader.ErrConfigInvalid, reader.ErrMissingClient, reader.ErrCheckpoint, reader.ErrCheckpointWrite, reader.ErrBusy} {
 			if errors.Is(err, safe) {
 				return fail(safe)
 			}

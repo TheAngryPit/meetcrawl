@@ -50,7 +50,7 @@ var ErrMissingClient = errors.New("mcporter executable not found on PATH; instal
 
 var ErrCleanup = errors.New("sync committed, but the MCP checkpoint could not be removed; check user cache permissions and remove the stale checkpoint")
 
-var ErrUnlisted = errors.New("unlisted Granola summaries are retained in the user cache outside backups; review the unlisted files manually")
+var ErrUnlisted = errors.New("review unlisted or stale Granola summaries in granola-mcp-progress in your user cache; these plaintext recovery files are outside backups")
 
 type Warnings struct {
 	Cleanup, Unlisted bool
@@ -101,14 +101,22 @@ func Read(ctx context.Context, persist func([]Meeting) error) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
+	lock, err := lockProgress()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	var scope string
 	var unlisted bool
 	load := func(key string) (map[string]Meeting, error) {
 		scope = key
-		return loadProgress(key)
+		return loadWithRecovery(key, func() { unlisted = true })
 	}
 	rows, err := collect(ctx, mcporter(temporary.Name()), time.Now().UTC(), progressOps{load: load, save: saveProgress, unlisted: func() { unlisted = true }})
 	if err != nil {
+		if unlisted {
+			return errors.Join(err, ErrUnlisted)
+		}
 		return err
 	}
 	archiveErr := persist(rows)
@@ -423,13 +431,22 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 	if err := scan(now.Add(-30*24*time.Hour), now); err != nil {
 		return nil, err
 	}
+	if len(ids) == 0 {
+		return nil, ErrIncomplete
+	}
+	if err := sameAccount(ctx, call, email); err != nil {
+		return nil, err
+	}
 	scope := scopeID(email)
 	if workspace != "" {
 		scope = scopeID(email + "\x00" + workspace)
 	}
 	cached, err := p.load(scope)
 	if err != nil {
-		return nil, ErrUnavailable
+		if errors.Is(err, ErrCheckpointWrite) {
+			return nil, ErrCheckpointWrite
+		}
+		return nil, ErrCheckpoint
 	}
 	if cached == nil {
 		cached = map[string]Meeting{}
@@ -455,7 +472,10 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 	}
 	if len(orphaned) > 0 {
 		if err := saveUnlisted(scope, orphaned); err != nil {
-			return nil, ErrUnavailable
+			return nil, ErrCheckpointWrite
+		}
+		if err := p.save(scope, cached); err != nil {
+			return nil, ErrCheckpointWrite
 		}
 		if p.unlisted != nil {
 			p.unlisted()
@@ -472,7 +492,7 @@ func collect(ctx context.Context, call caller, now time.Time, p progressOps) ([]
 			return err
 		}
 		if err := p.save(scope, cached); err != nil {
-			return ErrUnavailable
+			return ErrCheckpointWrite
 		}
 		return nil
 	}
